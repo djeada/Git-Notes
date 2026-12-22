@@ -1,363 +1,444 @@
-## Checking and Understanding Changes
+## Observing a Repository
 
-Git offers several ways to inspect and understand what has changed in your codebase. Mastering these commands helps you monitor progress, spot issues early, and keep your project history organized. Think of it like reading the "track changes" feature in a word processor, but for your entire code project.
+A small shop keeps its prices in a text file, and a script adds them up and puts 19 % VAT on top. For 10 euros of tea the result should be 11.90:
 
-### Viewing Changes
-
-Different Git commands let you look at what’s been modified, who made the changes, and exactly how your files differ now from previous versions. Having a solid grasp of these tools makes your collaboration and debugging sessions a lot more efficient.
-
-#### List Uncommitted Files
-
-To list uncommitted files, use:
-
-```bash
-git status
+```console
+$ ls
+prices.txt
+total.sh
+$ echo "tea 10.00" | ./total.sh
+19.00
+$ git rev-list --count v1.0..HEAD
+38
 ```
 
-It shows you which files are tracked, which are untracked, and which have been modified since your last commit. It also tells you which files are in the staging area.
+Nineteen euros. At the release `v1.0` it was still right, and since then there have been 38 commits. Which one broke it, who wrote it, and what was it meant to do?
 
-Example Output:
+The answers are in the repository, and each question has its command. They only read, with one exception: `git bisect` moves `HEAD` around while it searches, and you bring it back at the end.
 
-```
+### What have I changed?
+
+The first look is always at your own work. We make a change and stage it, make a second one, and create a file:
+
+```console
+$ sed -i 's/^tea 4.00/tea 4.20/' prices.txt
+$ git add prices.txt
+$ sed -i 's/^coffee 6.50/coffee 6.90/' prices.txt
+$ echo "ask about oat prices" > todo.txt
+$ git status
 On branch main
-Your branch is up to date with 'origin/main'.
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	modified:   prices.txt
 
 Changes not staged for commit:
   (use "git add <file>..." to update what will be committed)
   (use "git restore <file>..." to discard changes in working directory)
-	modified:   index.html
+	modified:   prices.txt
 
 Untracked files:
   (use "git add <file>..." to include in what will be committed)
-	newscript.js
+	todo.txt
 ```
 
-- `modified: index.html` means `index.html` is being tracked by Git but has changes not yet staged.
-- `newscript.js` is untracked, so Git doesn’t know about it yet. You’ll need to stage it before committing.
+`git status` compares file names and states. The content comes from `git diff`, and here the question is always: which two versions? Without an argument it compares the working directory with the staging area. It shows what you could still add:
 
-#### View Unstaged Changes
-
-To view unstaged changes, use:
-
-```bash
-git diff
+```console
+$ git diff
+diff --git a/prices.txt b/prices.txt
+index f9b5555..06815d7 100644
+--- a/prices.txt
++++ b/prices.txt
+@@ -1,5 +1,5 @@
+ tea 4.20
+-coffee 6.50
++coffee 6.90
+ milk 2.50
+ sugar 3.50
+ rice 4.50
 ```
 
-It compares your working directory (the files you’re actively editing) to the staging area. It highlights the lines that have been added, removed, or changed but are not yet staged for commit.
+A diff is read like this. `---` and `+++` name the old and the new version. `@@ -1,5 +1,5 @@` says that the block covers five lines from line 1, both before and after. Then `-` marks lines that exist only in the old version, `+` those only in the new one, and the rest is context.
 
-Example Output:
+The tea is not in this diff, since it is staged already. `--staged` (or `--cached`, the same) compares the staging area with the last commit. It is what `git commit` would record now, and the best last look before you do:
 
+```console
+$ git diff --staged
+diff --git a/prices.txt b/prices.txt
+index 98f0773..f9b5555 100644
+--- a/prices.txt
++++ b/prices.txt
+@@ -1,4 +1,4 @@
+-tea 4.00
++tea 4.20
+ coffee 6.50
+ milk 2.50
+ sugar 3.50
 ```
-diff --git a/style.css b/style.css
-index f7c2963..3e0f18e 100644
---- a/style.css
-+++ b/style.css
-@@ -12,6 +12,8 @@ body {
-  margin: 0;
-  background-color: #fff;
-+ color: #333;
-+ font-family: Arial, sans-serif;
+
+`git diff HEAD` compares the working directory with the last commit and so shows both changes. We ask only for the numbers:
+
+```console
+$ git diff --stat HEAD
+ prices.txt | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+```
+
+![Which two of last commit, staging area and working directory each form of git diff compares](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/observing_diff_pairs.svg)
+
+None of the three mentions `todo.txt`. Git has no older version of an untracked file to compare with. Only `git status` tells you that you forgot to add it. This is a frequent reason why something works for you and not for your colleagues.
+
+All forms take file names at the end, as in `git diff HEAD -- prices.txt`. The `--` separates names of files from names of commits. In long lines, and in prose, a comparison by words is easier to read:
+
+```console
+$ git diff --word-diff HEAD -- prices.txt
+diff --git a/prices.txt b/prices.txt
+index 98f0773..06815d7 100644
+--- a/prices.txt
++++ b/prices.txt
+@@ -1,5 +1,5 @@
+tea [-4.00-]{+4.20+}
+coffee [-6.50-]{+6.90+}
+milk 2.50
+sugar 3.50
+rice 4.50
+```
+
+`-w` ignores changes in spaces, which helps after somebody has indented a file. We put everything back and turn to the past:
+
+```console
+$ git restore --staged --worktree prices.txt
+$ rm todo.txt
+$ git status --short
+```
+
+### What has happened?
+
+`git log` goes from `HEAD` to its parent, to the parent of that one, and so on to the first commit.
+
+```console
+$ git log -2
+commit 96240250cf4ef30f28902fab1a2b8fc68e0a6cd2
+Author: Bob <bob@example.com>
+Date:   Tue Mar 3 04:40:00 2026 +0000
+
+    Add cumin
+
+commit e93e06cd4d4ff374d53a9b4ca94e6f525d2a8a19
+Author: Ada <ada@example.com>
+Date:   Tue Mar 3 04:10:00 2026 +0000
+
+    Add dill
+```
+
+The output soon becomes too long, and the art is in leaving things out. Options for the form: `--oneline` for one line per commit, `--stat` for the files and numbers of lines, `-p` for the complete diff of every commit. And `--format` for your own layout:
+
+```console
+$ git log -4 --format="%h  %as  %<(4)%an %s"
+9624025  2026-03-03  Bob  Add cumin
+e93e06c  2026-03-03  Ada  Add dill
+a95002c  2026-03-03  Ada  Add sage
+a4a4af7  2026-03-03  Bob  Add mint
+```
+
+Options for the choice are more useful still. They can be combined:
+
+```console
+$ git log --oneline --author=Bob --grep=total
+a3bee95 Indent total.sh
+$ git log --oneline -- total.sh
+b1b426c Explain the input of total.sh
+a3bee95 Indent total.sh
+631f206 Add price list and total
+$ git log --oneline --since=2026-03-03T04:00
+9624025 Add cumin
+e93e06c Add dill
+```
+
+The second one, with a file name, is the one to remember. Of 39 commits only three touched the script, and only two of them came after `v1.0`. One of these must be the culprit. In a real project it is rarely this easy, and we will need better tools. If the file was renamed at some time, the list ends there, because the old name was a different path. `git log --follow -- total.sh` goes on across renames, for one file at a time.
+
+Who has contributed? `shortlog` counts commits by author:
+
+```console
+$ git shortlog -sn HEAD
+    26	Ada
+    13	Bob
+```
+
+(In a script, name the commit, here `HEAD`. Without one and without a terminal, `shortlog` waits for a log on its standard input.) The numbers count commits and nothing else. They say little about who did how much.
+
+### Comparing branches
+
+`git log` on its own shows the history of the current branch only. `--all` adds the others, and `--graph` draws how they are connected. Here we name the two branches and stop after five lines:
+
+```console
+$ git log --oneline --graph -5 main discount
+* 1245926 Add loyalty discount
+* ff87375 Add discounts
+| * 9624025 Add cumin
+| * e93e06c Add dill
+| * a95002c Add sage
+```
+
+What is on `discount` that `main` does not have? Two dots mean "reachable from the right one but not from the left one":
+
+```console
+$ git log --oneline main..discount
+1245926 Add loyalty discount
+ff87375 Add discounts
+$ git log --oneline main..discount | wc -l
+2
+$ git log --oneline discount..main | wc -l
+38
+```
+
+`git diff` knows dots as well, but they mean something else there, which confuses everybody once. `git diff main discount`, and equally `main..discount`, compares the two *end states*. `git diff main...discount`, with three dots, compares `discount` with the point where the branches separated:
+
+```console
+$ git diff --stat main discount
+ discounts.txt |  2 ++
+ prices.txt    | 36 ------------------------------------
+ total.sh      | 12 ++++++------
+ 3 files changed, 8 insertions(+), 42 deletions(-)
+$ git diff --stat main...discount
+ discounts.txt | 2 ++
+ 1 file changed, 2 insertions(+)
+```
+
+The first says that `discount` removes 36 products. It never did. They were added to `main` later, and `discount` does not have them yet. The second shows what was done on `discount`, and this is also what a pull request on GitHub shows.
+
+![The branches main and discount with their common commit. Two dots compare the ends, three dots compare discount with the common commit](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/observing_dots.svg)
+
+`git log origin/main` or `main..origin/main` work in the same way. But `origin/main` is only what your last `git fetch` saw. If you want to know what is on the server now, fetch first.
+
+### What is in this commit?
+
+`git show` prints one commit with its diff. With a colon and a path it prints a file as it was at that commit, and changes nothing on your disk:
+
+```console
+$ git show v1.0:total.sh
+#!/bin/sh
+# Add up "name price" lines and add VAT.
+awk '
+{ sum += $2 }
+END {
+vat = 1.19
+printf "%.2f\n", sum * vat
 }
+'
+$ git show v1.0:total.sh > ~/old_total.sh
+$ echo "tea 10.00" | sh ~/old_total.sh
+11.90
 ```
 
-- Lines prefixed with a `+` sign indicate new additions (`color: #333;` and `font-family: Arial, sans-serif;`).
-- Lines prefixed with a `-` sign would show removed code.
-- The context lines show surrounding code for reference.
+The old version works, and we did not have to switch to it. This comparison of two states of one file is direct as well:
 
-#### See Staged but Uncommitted Changes
-
-To see staged but uncommitted changes, use:
-
-```bash
-git diff --cached
+```console
+$ git diff v1.0 HEAD -- total.sh
+diff --git a/total.sh b/total.sh
+index 955891c..1e3eb2c 100755
+--- a/total.sh
++++ b/total.sh
+@@ -1,9 +1,9 @@
+ #!/bin/sh
+-# Add up "name price" lines and add VAT.
++# Add up lines of the price list and add VAT.
+ awk '
+-{ sum += $2 }
+-END {
+-vat = 1.19
+-printf "%.2f\n", sum * vat
+-}
++  { sum += $2 }
++  END {
++    vat = 1.9
++    printf "%.2f\n", sum * vat
++  }
+ '
 ```
 
-`git diff --cached` (sometimes written as `git diff --staged`) lets you see the differences between what’s in the staging area and the last commit. This way, you know exactly which changes will go into your next commit.
+Every line of the script seems to have changed. Somebody indented it, and the real change is hidden among the others. Try `-w`:
 
-Example Usage and Output:
-
-```
-# Stage a file first
-git add style.css
-
-# Then check the staged changes
-git diff --cached
-```
-
-You might see output similar to the previous example, but only for `style.css` if that’s the file you staged.
-
-This is useful for a final check before committing, ensuring you don’t accidentally include changes you’re not ready to commit.
-
-#### Inspect All Changes Since the Last Commit
-
-To inspect all changes since the last commit, use:
-
-```bash
-git diff HEAD
+```console
+$ git diff -w v1.0 HEAD -- total.sh
+diff --git a/total.sh b/total.sh
+index 955891c..1e3eb2c 100755
+--- a/total.sh
++++ b/total.sh
+@@ -1,9 +1,9 @@
+ #!/bin/sh
+-# Add up "name price" lines and add VAT.
++# Add up lines of the price list and add VAT.
+ awk '
+   { sum += $2 }
+   END {
+-vat = 1.19
++    vat = 1.9
+     printf "%.2f\n", sum * vat
+   }
+ '
 ```
 
-It compares everything in your working directory and staging area to the most recent commit (`HEAD`). It’s like an all-in-one snapshot of what’s changed, both staged and unstaged, since you last committed.
+There it is: 1.9 instead of 1.19. With a small file we could stop here. With a thousand files, or when the reason is not visible in the diff, we need to know which commit to look at.
 
-If you see output showing differences in multiple files, that’s Git telling you, “Here’s what’s changed everywhere since your last commit.”
+### Who changed this line, and why?
 
-This provides a broad overview. It’s a quick way to review all modifications before deciding what to stage and commit.
+`git blame` prints for every line the commit that last changed it:
 
-#### Highlight Word-Level Changes
-
-To highlight word-level changes, use:
-
-```bash
-git diff --word-diff
+```console
+$ git blame -s -L 6,8 total.sh
+a3bee952 6)     vat = 1.9
+a3bee952 7)     printf "%.2f\n", sum * vat
+a3bee952 8)   }
+$ git blame -L 6,6 total.sh
+a3bee952 (Bob 2026-03-02 16:40:00 +0000 6)     vat = 1.9
 ```
 
-By default, `git diff` compares changes line by line. When you add `--word-diff`, Git breaks down each line further, highlighting exactly which words or tokens have changed.
+(`-L 6,8` limits it to these lines. `-s` leaves out author and date.) Despite its name, blame is best used to find the *commit*, since there you find the message and everything else that changed with this line. `git show` with this hash gives you the reason.
 
-Example Output:
+Blame reports the last change and not the author. Whoever indents a file becomes the last one on every line. Here is line 7, first plain, then with `-w`, which looks through changes of spaces:
 
-```
-@@ -5,7 +5,7 @@
-Here is some text that has changed a little.
-This is the [-old-]{+new+} line
-```
-
-Instead of simply showing a whole line as changed, `--word-diff` zeroes in on the specific words you altered. If you often fix minor typos or modify small text segments, this command saves you from scanning entire lines to find those tiny tweaks.
-
-#### Audit a File's Change History
-
-To audit a file's change history, use:
-
-```bash
-git blame filename
+```console
+$ git blame -L 7,7 total.sh
+a3bee952 (Bob 2026-03-02 16:40:00 +0000 7)     printf "%.2f\n", sum * vat
+$ git blame -w -L 7,7 total.sh
+^631f206 (Ada 2026-03-02 09:30:00 +0000 7)     printf "%.2f\n", sum * vat
 ```
 
-It shows you who last modified each line of a file, along with the commit hash and timestamp. It’s helpful when you’re curious about why a particular change was made or who to ask about it.
+Bob only moved the line, Ada wrote it. The `^` marks the first commit of the repository, where the search had to stop. If a project reformats all its files, it can put the hash of that commit into a file and name it with `git config blame.ignoreRevsFile <file>`. Then blame skips it for everybody who has this setting.
 
-Example:
+Blame also has nothing to say about deleted lines. For those you need the next command.
 
-```bash
-git blame index.html
+### When did this text appear or disappear?
+
+`git log -S` searches the history for commits that changed the *number of occurrences* of a text. So it finds the commits where it came in and where it went out:
+
+```console
+$ git log --oneline -S "1.19"
+a3bee95 Indent total.sh
+631f206 Add price list and total
 ```
 
-You’ll see something like:
+It was there from the first commit on and vanished in "Indent total.sh". A commit that only moves the text within a file is not listed. `-G` takes a regular expression and lists every commit whose diff has a matching line. `git log -L 6,6:total.sh` shows the full history of a range of lines.
 
-```
-a4d6e439 (Alice 2025-04-01 10:12:56 +0000 1) <header>
-d35f7abc (Bob   2025-04-02 14:33:10 +0000 2)   <h1>Welcome</h1>
-a4d6e439 (Alice 2025-04-01 10:12:56 +0000 3) </header>
-```
+To search the present files, there is `git grep`. It looks at tracked files only, so it skips build output and is fast. It can also search an old state:
 
-- Each line is listed with the commit hash (`a4d6e439`), the author’s name (`Alice`), the date/time, the line number, and the code snippet.
-- This is especially good for pinpointing when (and who) introduced a bug or feature.
-
-#### Viewing Changes in a Specific File
-
-To view changes in a specific file, use:
-
-```bash
-git diff filename
+```console
+$ git grep -n "vat"
+total.sh:6:    vat = 1.9
+total.sh:7:    printf "%.2f\n", sum * vat
+$ git grep -n "vat = " v1.0
+v1.0:total.sh:6:vat = 1.19
 ```
 
-By specifying a filename, you can focus on changes in just that file, ignoring the rest of the codebase. This is handy if you have a large project but only want to review a single file’s modifications.
+`git grep` searches the content of files. To ask whether a *file* ever existed, use `git log --all -- <path>`.
 
-Example:
+### Which commit broke it?
 
-```bash
-git diff style.css
+So far we could guess where to look. Suppose we could not. We only know that `v1.0` is good and `HEAD` is bad, with 38 commits in between. We could test them one after the other. It is better to test the one in the middle. If it is good, the mistake came later, otherwise it was there already, and either way half of the candidates are gone. With $n$ commits this takes about $\log_2 n$ tests, for our 38 five or six. For 1000 commits it would be ten.
+
+`git bisect` does the bookkeeping. You tell it one bad and one good commit, and it checks out the middle:
+
+```console
+$ git bisect start
+status: waiting for both good and bad commits
+$ git bisect bad
+status: waiting for good commit(s), bad commit known
+$ git bisect good v1.0
+Bisecting: 18 revisions left to test after this (roughly 4 steps)
+[8b920be2c4933399326e343a48ac2f2565161767] Add lemons
+$ echo "tea 10.00" | ./total.sh
+19.00
+$ git bisect bad
+Bisecting: 9 revisions left to test after this (roughly 3 steps)
+[a999bba63cbc520d0a7cab7cf6d1c9974a8049f8] Add honey
 ```
 
-If you have many files updated across your repo, but you’re only concerned about `style.css`, you can run this command to zero in on those changes and not get distracted by others.
+You go on answering `good` or `bad` until one commit is left. If a program can do the test, let it do the answering too. The exit status 0 means good, and 1 to 127 means bad, with one exception, 125, which means "cannot be tested", for example because this commit does not compile. Git then tries a neighbour.
 
-### Comparing Commits
+```console
+$ cat > ~/check.sh <<'END'
+> test "$(echo 'tea 10.00' | ./total.sh)" = 11.90
+> END
+$ git bisect run sh ~/check.sh
+running 'sh' '/home/ada/check.sh'
+Bisecting: 4 revisions left to test after this (roughly 2 steps)
+[a3bee952e69b6c8ae146559a27effb5c94ec8c1b] Indent total.sh
+running 'sh' '/home/ada/check.sh'
+Bisecting: 2 revisions left to test after this (roughly 1 step)
+[7a399d14e5771829ac7f2fa584d2be72005a5877] Add butter
+running 'sh' '/home/ada/check.sh'
+Bisecting: 0 revisions left to test after this (roughly 1 step)
+[b57086ee61f1ee1770033bf1efde3a16ce6df761] Add cheese
+running 'sh' '/home/ada/check.sh'
+a3bee952e69b6c8ae146559a27effb5c94ec8c1b is the first bad commit
+commit a3bee952e69b6c8ae146559a27effb5c94ec8c1b
+Author: Bob <bob@example.com>
+Date:   Mon Mar 2 16:40:00 2026 +0000
 
-Git offers various ways to look at differences between commits, so you can see how your project has evolved over time. If you want to find out when a piece of code was introduced or track how a function has changed, these commands will get you there quickly.
+    Indent total.sh
 
-#### Visualize Commit History
-
-To visualize commit history, use:
-
-```bash
-git log
+ total.sh | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+bisect found first bad commit
+$ git bisect reset
+Previous HEAD position was b57086e Add cheese
+Switched to branch 'main'
 ```
 
-Displays a chronological list of commits with messages, authors, and dates. It’s like a timeline that shows how your codebase reached its current state.
+![The number of candidates after each test of the bisection, and the commits it tested](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/observing_bisect.svg)
 
-Example Output (Shortened):
+"Indent total.sh", a commit that was not supposed to change anything. The case is closed, and it also shows why the commits themselves should be small. Bisect tells you the commit, not the line. In a commit of three lines the search is over, in one of three thousand it begins again. `git bisect reset` brings you back to where you started.
 
-```
-commit 5f86bc9fd2f4e38f7c43f953690a568248f6dfd0
-Author: Alice <[email protected]>
-Date:   Wed Apr 2 14:33:10 2025 +0000
+The method relies on one thing: once the mistake is there, it stays. If a test fails only sometimes, or if the mistake was repaired and made again in between, one wrong answer sends the search into the wrong half, and Git does not notice. Repeat an unreliable test several times inside the script. The check script should also be outside the repository, as here, or untracked, because bisect exchanges the tracked files at every step.
 
-    Add new feature to handle user input
+### What have I done?
 
-commit a37c3bdcb743aebf5d264dfb167ae2b16c7f6891
-Author: Bob <[email protected]>
-Date:   Mon Mar 31 09:15:01 2025 +0000
+One history is still missing, your own. `git reflog` lists every position `HEAD` has had, including the steps of the bisection:
 
-    Fix layout issue on homepage
-```
-
-- Each commit is listed with its unique ID (like `5f86bc9fd2f4e...`), the author, the date, and the commit message.
-- This helps you pinpoint when changes were introduced and by whom. It’s great for an overview of the project’s progress.
-
-#### Visualize a More Detailed Log
-
-To visualize a more detailed log, use:
-
-```bash
-git log -p
+```console
+$ git reflog -3
+9624025 HEAD@{0}: checkout: moving from b57086ee61f1ee1770033bf1efde3a16ce6df761 to main
+b57086e HEAD@{1}: checkout: moving from 7a399d14e5771829ac7f2fa584d2be72005a5877 to b57086ee61f1ee1770033bf1efde3a16ce6df761
+7a399d1 HEAD@{2}: checkout: moving from a3bee952e69b6c8ae146559a27effb5c94ec8c1b to 7a399d14e5771829ac7f2fa584d2be72005a5877
 ```
 
-Generates a patch (`-p` stands for “patch”) for each commit in your log, showing the exact changes made. It’s similar to reading a series of diffs, one commit at a time.
+Every branch has such a list too. `git reflog main` shows it, and `main@{1}` is where `main` was before its last move. This is how you find commits that no branch leads to any more. [Understanding HEAD](https://github.com/djeada/Git-Notes/blob/main/notes/05_head.md#getting-the-commit-back) shows the rescue.
 
-Example Output (Shortened):
+### Questions
 
-```
-commit 5f86bc9fd2f4e38f7c43f953690a568248f6dfd0
-Author: Alice <[email protected]>
-Date:   Wed Apr 2 14:33:10 2025 +0000
+**1.** `git diff` prints nothing, but you are sure you changed something. Name three explanations.
 
-    Add new feature to handle user input
+<details>
+<summary>Answer</summary>
 
-diff --git a/app.js b/app.js
-index 7cddf2d..b15343b 100644
---- a/app.js
-+++ b/app.js
-@@ -10,6 +10,9 @@ function processInput() {
-     let userInput = document.getElementById('inputField').value;
-     // Additional checks
-+    if (!userInput) {
-+       alert("Input cannot be empty!");
-+    }
-     return userInput.trim();
-}
-```
+The change is staged (`git diff --staged` shows it). The file is new and untracked, or ignored (`git status`, `git status --ignored`). Or it is committed already (`git log -1 -p`). If it is none of these, you probably did not save the file in the editor.
 
-- You see not only the commit message but also the actual lines changed.
-- This can be a deep dive into the evolution of the code. It’s the best way to trace exactly how each commit modified files.
+</details>
 
-#### Graphical Representation of Commit History
+**2.** You want to review what a colleague did on `feature`, while `main` has moved on. `git diff main feature` or `git diff main...feature`?
 
-To see graphical representation of commit history, use:
+<details>
+<summary>Answer</summary>
 
-```bash
-git log --graph --oneline --all
-```
+Three dots. With the first form everything that is new on `main` would appear as removed by your colleague.
 
-Visualizes commits as a branching graph in your terminal. Each branch and merge shows up as separate lines or paths, making it easier to follow complex development workflows.
+</details>
 
-Example Output:
+**3.** A function was deleted some time ago, and you want it back. Which command finds the commit, and how do you print the old file?
 
-```
-* 5f86bc9 (HEAD -> main) Add new feature to handle user input
-* a37c3bd Fix layout issue on homepage
-| * b47c582 (feature-branch) Start working on search functionality
-| * 1c9a6bd Add basic search form
-|/
-* 2d3a1f3 Initial commit
-```
+<details>
+<summary>Answer</summary>
 
-- The `*` symbols and lines illustrate how branches diverged and merged.
-- It’s a quick way to see which commits belong to which branch and how they tie together.
+`git log --oneline -S "function_name"`. The newest result is the commit that deleted it. The function still exists in its parent: `git show <hash>~1:path/to/file`.
 
-#### Compact and Customized Log Output
+</details>
 
-Git offers many formatting options to tailor log output:
+**4.** A bisection over 500 commits takes 3 minutes per test. How long does it take, and how long would testing every commit from the newest backwards take on average?
 
-```bash
-# Show one commit per line
-git log --oneline
+<details>
+<summary>Answer</summary>
 
-# Show the last 5 commits
-git log -5
+$\log_2 500 \approx 9$, so 9 tests and 27 minutes. One by one it would be 250 tests on average, or 12.5 hours.
 
-# Show commits since a date
-git log --since="2025-01-01"
-
-# Show commits by a specific author
-git log --author="Alice"
-
-# Custom format (hash, author, date, message)
-git log --pretty=format:"%h %an %ad %s" --date=short
-```
-
-Example output of `--pretty=format`:
-
-```
-5f86bc9 Alice 2025-04-02 Add new feature to handle user input
-a37c3bd Bob   2025-03-31 Fix layout issue on homepage
-```
-
-#### Summarize Contributions with `git shortlog`
-
-To see a summary of commits grouped by author:
-
-```bash
-git shortlog -sn
-```
-
-Example output:
-
-```
-    42  Alice
-    31  Bob
-    17  Charlie
-```
-
-The `-s` flag shows counts only, and `-n` sorts by number of commits (most active first).
-
-#### Inspect Recent HEAD Movements with `git reflog`
-
-The reflog records every time `HEAD` moves, checkouts, commits, rebases, resets:
-
-```bash
-git reflog
-```
-
-Example output:
-
-```
-a1b2c3d HEAD@{0}: commit: Fix login bug
-e4f5a6b HEAD@{1}: checkout: moving from feature to main
-c7d8e9f HEAD@{2}: commit: Add search feature
-```
-
-This is your safety net for recovering lost commits or undoing mistakes. See [Understanding HEAD](https://github.com/djeada/Git-Notes/blob/main/notes/05_head.md) for more detail.
-
-#### Contrast Two Specific Commits
-
-To contrast two specific commits, use:
-
-```bash
-git diff commit_1 commit_2
-```
-
-Shows you the differences between any two commits you specify by their commit IDs. This is perfect when you need to see how your code changed from one milestone to another.
-
-Example:
-
-```bash
-git diff a1b2c3d4 e5f6g7h8
-```
-
-- You’ll see a diff output indicating what was added or removed between commits `a1b2c3d4` and `e5f6g7h8`.
-- Great for pinpointing exactly when a bug or feature was introduced if you have an idea of which commits to compare.
-
-#### Review a File's State at a Given Commit
-
-To review a file's state at a given commit, use:
-
-```bash
-git show commit_id:filename
-```
-
-Retrieves the version of a particular file as it was at the specified commit. It’s like time-travel for a single file, letting you see or copy-paste the content from that point in history.
-
-Example:
-
-```bash
-git show a1b2c3d4:index.html
-```
-
-- You’ll see the contents of `index.html` exactly as it was in commit `a1b2c3d4`.
-- Useful when you need to revert or refer to a previous implementation without restoring the entire repository to that commit.
+</details>

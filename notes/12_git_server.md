@@ -1,549 +1,293 @@
 ## Git Server
 
-Running your own Git server is about owning your source of truth. Your repos live where you decide, under rules you set, at a pace you control. That means you decide who can read and write, how code moves to production, and how the system grows as your team and projects grow. It’s pure Git under the hood—no mystery platform layers—so you get predictability, auditability, and hooks you can bend into real-world workflows like auto-deploys, mirroring, and backups. If you’ve ever wanted a quiet, dependable place for code that you can lock down, wire up, and scale out, a bare Git server is exactly that.
+What do you need to share a repository with three colleagues? Not GitHub, and not even a program called "Git server". You need a folder on a machine that all of you can reach over SSH, and Git installed there. When you push, your Git logs in over SSH, starts a second Git at the other end and talks to it. When the push is done, both programs end. Nothing keeps running in between except the SSH service.
 
-```
-+-------------------+              +-------------------+
-|   Git Client 1    |              |   Git Client 2    |
-| - Clone           |              | - Push            |
-| - Pull            |              | - Pull Requests   |
-| - Push            |              | - Merge           |
-+--------+----------+              +----------+--------+
-         |                                   |
-         |                                   |
-         +----+----------------------+-------+
-              |                      |
-              |    Git Operations    |
-              |                      |
-         +----v----------------------v----+
-         |                                |
-         |       Git Server (Bare)        |
-         | - Central Repository Storage   |
-         | - Access Control               |
-         | - Version History Management   |
-         | - Branches & Tags Handling     |
-         |                                |
-         +--------------------------------+
+So setting up a server means deciding four things: how the repository is created, who may log in, which pushes are accepted, and what is saved when the disk dies. Everything that concerns Git itself can be tried on one machine. In this note the server's repositories are in `/home/ada/srv`, and those commands were run. The parts about SSH, users and web servers are described but were not run here; they are marked by blocks without a `$`.
+
+### Why the repository is bare
+
+An ordinary repository has a checked-out branch and files that belong to it. Suppose we push into one.
+
+```console
+$ git clone -q ~/site ~/colleague
+$ cd ~/colleague
+$ git commit -q --allow-empty -m "Try a push"
+$ git push
+remote: error: refusing to update checked out branch: refs/heads/main
+...
+To /home/ada/site
+ ! [remote rejected] main -> main (branch is currently checked out)
+error: failed to push some refs to '/home/ada/site'
 ```
 
-### Prerequisites 
+Git refuses. A push moves the branch and does not touch the files. Whoever works in that folder would suddenly see all of the pushed changes undone by his own old files, and might commit that.
 
-Pick a Debian/Ubuntu box you trust. You’ll connect over SSH because it’s simple, secure, and scriptable. You’ll need admin rights once to set things up; after that, day-to-day work happens with regular user access. Think of the server as a quiet filesafe that only speaks Git over SSH—no fancy web UI required unless you want one later.
+A shared repository therefore has no working files at all. It is *bare*: only the content of what is otherwise `.git`. By custom its name ends in `.git`.
 
-#### Commands
+```console
+$ cd ~/site
+$ git init --bare --initial-branch=main ~/srv/site.git
+Initialized empty Git repository in /home/ada/srv/site.git/
+$ ls ~/srv/site.git
+HEAD
+...
+hooks
+...
+objects
+refs
+$ git remote add origin ~/srv/site.git
+$ git push -u origin main
+To /home/ada/srv/site.git
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.
+```
 
-Update packages and install Git:
+`objects` holds the data, `refs` the branches and tags, `HEAD` the default branch, and `hooks` the scripts we come to below. What the first two look like inside is told in [Git Internals](https://github.com/djeada/Git-Notes/blob/main/notes/17_git_internals.md).
+
+The option `--initial-branch` avoids a common puzzle. Without it the server's `HEAD` follows the configuration of the user who creates the repository, and that may be `master`. Then people push `main`, `HEAD` names a branch that does not exist, and a clone comes out with no files:
+
+```console
+$ git init -q --bare --initial-branch=master ~/srv/wrong.git
+$ git push -q ~/srv/wrong.git main
+$ git clone ~/srv/wrong.git ~/no-files
+Cloning into '/home/ada/no-files'...
+done.
+warning: remote HEAD refers to nonexistent ref, unable to checkout
+$ git -C ~/srv/wrong.git symbolic-ref HEAD refs/heads/main
+$ git clone -q ~/srv/wrong.git ~/with-files
+$ ls ~/with-files
+index.html
+```
+
+The fourth command is the repair, and it works for a repository in use too.
+
+### Who may log in
+
+The usual arrangement has one system user called `git`, who owns all repositories. Every developer logs in as this user, each with his own SSH key. On Debian or Ubuntu:
 
 ```bash
-sudo apt update
-sudo apt install git
-```
-
-Show the installed version:
-
-```bash
-git --version
-# output (example):
-# git version 2.43.0
-```
-
-### Create a place for repos
-
-A bare repository is the central hub with no working directory—no editable files, just Git’s object store and refs. It’s perfect as a shared remote: everyone clones from it, pushes to it, and pulls from it. Since it’s not a checkout, nothing on the server gets “dirty,” and hooks can react to pushes cleanly.
-
-Create a home for repos and initialize one:
-
-```bash
-sudo mkdir -p /opt/git/myrepo.git
-sudo git init --bare --initial-branch=main /opt/git/myrepo.git
-# without --initial-branch, the server's HEAD may point to "master" and clones end up on the wrong branch
-sudo tree -L 1 /opt/git/myrepo.git 2>/dev/null || ls -1 /opt/git/myrepo.git
-# output (typical top-level contents):
-# HEAD
-# branches
-# config
-# description
-# hooks
-# info
-# objects
-# refs
-```
-
-Set ownership so the dedicated Git user (we’ll make it next) can write:
-
-```bash
-sudo chown -R git:git /opt/git
-```
-
-A quick mental map of a bare repo:
-
-```
-/opt/git/myrepo.git
-├─ config        (repo settings)
-├─ objects/      (all commits, trees, blobs)
-├─ refs/         (branches, tags)
-├─ hooks/        (scripts on push/receive)
-└─ HEAD          (default branch pointer)
-```
-
-### Create a dedicated “git” user and lock it down
-
-A separate user keeps permissions simple and tidy. You’ll log in as `git` using SSH keys, not passwords. You can go further and restrict the shell so this user can only run Git—handy on shared servers.
-
-Create the user:
-
-```bash
+sudo apt install git openssh-server
 sudo adduser --disabled-password --gecos "" git
-# set a password only if you really need one; keys are better
-# to fully lock password logins:
-sudo passwd -l git
+sudo install -d -o git -g git -m 750 /srv/git
+sudo -u git git init --bare --initial-branch=main /srv/git/site.git
+
+sudo install -d -o git -g git -m 700 /home/git/.ssh
+# one line for each developer, copied from the .pub file of the key
+echo "restrict ssh-ed25519 AAAA...REPLACE-ME ben@laptop" | sudo tee -a /home/git/.ssh/authorized_keys
+sudo chown git:git /home/git/.ssh/authorized_keys
+sudo chmod 600 /home/git/.ssh/authorized_keys
+
+command -v git-shell | sudo tee -a /etc/shells
+sudo chsh -s "$(command -v git-shell)" git
 ```
 
-Set up SSH keys for the git user:
+Because the `git` user creates the repositories himself, all files belong to him from the start. Most "permission denied" and "dubious ownership" errors come from repositories that root has created. The word `restrict` switches off port forwarding and terminals for this key, which a push does not need.
+
+The developers use one of these addresses. Both mean the same:
 
 ```bash
-sudo -u git mkdir -p ~git/.ssh
-sudo -u git chmod 700 ~git/.ssh
-sudo -u git touch ~git/.ssh/authorized_keys
-sudo -u git chmod 600 ~git/.ssh/authorized_keys
+git clone git@yourserver:/srv/git/site.git
+git clone ssh://git@yourserver/srv/git/site.git
 ```
 
-Authorize a developer (paste their public key):
+Mind the slash after the colon. `git@yourserver:site.git` is a path relative to the home directory of `git`.
 
-```bash
-# Example key, replace with a real developer's public key:
-echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEKEYEXAMPLEONLY1234567890abcdefg dev@laptop" | sudo tee -a ~git/.ssh/authorized_keys
-# output:
-# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFAKEKEYEXAMPLEONLY1234567890abcdefg dev@laptop
+What does Git do with such an address? We can see it without a server, by giving Git a stand-in for `ssh` that prints its arguments:
+
+```console
+$ printf '#!/bin/sh\necho "ssh $@" >&2\n' > ~/show-ssh && chmod +x ~/show-ssh
+$ export GIT_SSH=~/show-ssh GIT_SSH_VARIANT=simple
+$ git ls-remote git@yourserver:/srv/git/site.git 2>&1 | head -1
+ssh git@yourserver git-upload-pack '/srv/git/site.git'
+$ git push git@yourserver:/srv/git/site.git main 2>&1 | head -1
+ssh git@yourserver git-receive-pack '/srv/git/site.git'
+$ unset GIT_SSH GIT_SSH_VARIANT
 ```
 
-Optional: restrict the git user to git-only commands:
+So reading starts `git-upload-pack` on the server, and pushing starts `git-receive-pack`, named from the server's point of view. The login shell `git-shell` permits these commands (and `git-upload-archive`), and nothing else. This can be tried without a login:
 
-```bash
-which git-shell
-# output (example):
-# /usr/bin/git-shell
-sudo chsh -s /usr/bin/git-shell git
+```console
+$ git shell -c "ls -la"
+fatal: unrecognized command 'ls -la'
 ```
 
-ASCII view of the handshake:
+![Laptop, SSH, git-shell, receive-pack and the bare repository with its hooks](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/server_layout.svg)
 
-```
-[Developer Laptop] --(SSH key)--> [Server: user=git] --(authorized_keys)--> [myrepo.git]
-```
+If a connection fails, find out at which station. `Permission denied (publickey)` comes from SSH: the key is not in `authorized_keys`, or that file is writable by others. `ssh -v git@yourserver` shows which keys are offered. `does not appear to be a git repository` means that the login worked and the path is wrong. With `git-shell` in place, `ssh git@yourserver` answers that interactive shell is not enabled, and this is a sign of success.
 
-### Use the repo from a developer machine
+This arrangement has a limit. All keys lead to the same user, so everyone can read and write every repository, and in the server's eyes everyone is `git`. The author's name in a commit proves nothing, since anyone can set `user.name` to anything. If you need rights per person or per repository, use a layer above plain Git; more on this at the end.
 
-Developers treat the server like any other remote. Clone once, make changes locally, push/pull when needed. The remote URL points at the bare repo path.
+### Which pushes are accepted
 
-Clone:
+By default a bare repository takes any push, also a forced one, and it deletes any branch but its default branch when asked to. Two settings end that:
 
-```bash
-git clone git@yourserver:/opt/git/myrepo.git
-# or: git clone ssh://git@yourserver/opt/git/myrepo.git
-# output:
-# Cloning into 'myrepo'...
-# warning: You appear to have cloned an empty repository.
-```
-
-Make a first commit and push:
-
-```bash
-cd myrepo
-echo "hello" > README.md
-git add README.md
-git commit -m "Initial commit"
-# output (commit):
-# [main (root-commit) 1a2b3c4] Initial commit
-#  1 file changed, 1 insertion(+)
-#  create mode 100644 README.md
-
-git push origin main
-# output:
-# Enumerating objects: 3, done.
-# Counting objects: 100% (3/3), done.
-# Writing objects: 100% (3/3), 233 bytes | 233.00 KiB/s, done.
-# Total 3 (delta 0), reused 0 (delta 0)
-# To yourserver:/opt/git/myrepo.git
-#  * [new branch]      main -> main
+```console
+$ git -C ~/srv/site.git config receive.denyNonFastForwards true
+$ git -C ~/srv/site.git config receive.denyDeletes true
+$ git commit -q --amend -m "Add start page"
+$ git push --force
+remote: error: denying non-fast-forward refs/heads/main (you should pull first)
+To /home/ada/srv/site.git
+ ! [remote rejected] main -> main (non-fast-forward)
+error: failed to push some refs to '/home/ada/srv/site.git'
+$ git reset -q --hard origin/main
 ```
 
-Pull later:
+The server says no even to `--force`. This holds for all branches, though, and people may well want to [rewrite their own](https://github.com/djeada/Git-Notes/blob/main/notes/09_synchronization.md). Finer rules are the work of *hooks*: programs in the folder `hooks` which Git starts at fixed moments of a push.
 
-```bash
-git pull origin main
-# output:
-# Already up to date.
+![The order of the server's hooks during a push, and what each of them can refuse](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/server_hooks.svg)
+
+`pre-receive` runs once and gets one line for each pushed branch or tag on its standard input: old hash, new hash, name. If it fails, nothing of the push is accepted. `update` runs once for each ref, with name, old and new hash as arguments, and can refuse a single one. `post-receive` gets the same input as `pre-receive`, but when all is done. It cannot refuse any more, and serves for deployment and messages.
+
+We undo the settings and write a hook that protects only `main`:
+
+```console
+$ git -C ~/srv/site.git config --unset receive.denyNonFastForwards
+$ git -C ~/srv/site.git config --unset receive.denyDeletes
+$ cat > ~/srv/site.git/hooks/update <<'HOOK'
+> #!/bin/sh
+> # arguments: name of the ref, old hash, new hash
+> [ "$1" = refs/heads/main ] || exit 0
+> case "$2" in *[!0]*) ;; *) exit 0 ;; esac    # main is being created
+> if ! git merge-base --is-ancestor "$2" "$3"; then
+>     echo "main must not be rewritten or deleted"
+>     exit 1
+> fi
+> HOOK
+$ chmod +x ~/srv/site.git/hooks/update
 ```
 
-A tiny commit graph, just to visualize branches:
+Git passes a hash of zeros for a ref that does not exist yet, or that is to be deleted. Deleting `main` is no concern of this hook if `main` is the server's default branch: Git refuses that by itself. (The hook would refuse it too, as zeros are not a commit.) Now one push with two refs, a rewritten `main` and a new branch:
 
-```
-A---B---C  main
- \       
-  D---E   feature/login
-```
-
-### Practical use case 1: small team sharing a central remote
-
-You’ve got two or more devs, each with their own laptops. Everyone clones the central bare repo, works on branches, and pushes to `origin`. Merges and reviews can happen locally or via lightweight conventions (e.g., “feature branches reviewed by pair buddy before merging”). No web app is required; it’s Git basics, fast and quiet.
-
-Add a teammate’s remote (from their side it’s the same clone step). Typical day-to-day:
-
-```bash
-# create a feature branch
-git switch -c feature/api
-
-# work, commit
-git add .
-git commit -m "Add API endpoint"
-
-# push branch to share
-git push -u origin feature/api
-# output:
-# To yourserver:/opt/git/myrepo.git
-#  * [new branch]      feature/api -> feature/api
-
-# open a review however your team likes (chat, issue tracker, etc.)
-# merge locally when approved
-git switch main
-git pull --ff-only
-git merge --no-ff feature/api -m "Merge feature/api"
-git push
+```console
+$ git switch -qc news
+$ git commit -q --allow-empty -m "Add news"
+$ git switch -q main
+$ git commit -q --amend -m "Add start page"
+$ git push --force origin main news
+remote: main must not be rewritten or deleted
+remote: error: hook declined to update refs/heads/main
+To /home/ada/srv/site.git
+ * [new branch]      news -> news
+ ! [remote rejected] main -> main (hook declined)
+error: failed to push some refs to '/home/ada/srv/site.git'
+$ git reset -q --hard origin/main
 ```
 
-### Practical use case 2: auto-deploy on push (post-receive hook)
+`news` has been created and `main` was refused. The line with `remote:` is what the hook printed. With `git push --atomic` the refusal of one ref would stop the others too.
 
-When code lands on a specific branch, you can kick off a deployment script. With a bare repo, the server always sees pushes, so hooks are the perfect trigger.
+A hook runs only if it is executable. If the bit is missing, for instance after a well-meant `chmod 644` over all files, the push succeeds and the rule is silently gone. That is worth a test after every change of permissions.
 
-Create a `post-receive` hook:
+### Deploying on a push
 
-```bash
-sudo -u git tee /opt/git/myrepo.git/hooks/post-receive >/dev/null <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
+For a small website the server can put the new version in place itself. This is the job of `post-receive`:
 
-read oldrev newrev refname
-branch=${refname#refs/heads/}
-
-if [ "$branch" = "main" ]; then
-  workdir=/var/www/myapp
-  mkdir -p "$workdir"
-  # the bare repo already has the pushed commits; just write them into the work tree
-  git --work-tree="$workdir" --git-dir=/opt/git/myrepo.git checkout -f main
-  # place build/restart steps here:
-  # systemctl restart myapp.service
-  echo "Deployed $(git --git-dir=/opt/git/myrepo.git rev-parse --short main) to $workdir"
-fi
-SH
-sudo chmod +x /opt/git/myrepo.git/hooks/post-receive
+```console
+$ mkdir ~/www
+$ cat > ~/srv/site.git/hooks/post-receive <<'HOOK'
+> #!/bin/sh
+> while read old new ref; do
+>     if [ "$ref" = refs/heads/main ]; then
+>         git --work-tree="$HOME/www" checkout -q -f main &&
+>             echo "deployed $(git rev-parse --short "$new")"
+>     fi
+> done
+> HOOK
+$ chmod +x ~/srv/site.git/hooks/post-receive
+$ echo "<p>Open from 7 to 13</p>" >> index.html
+$ git commit -qam "Add opening hours"
+$ git push origin news main
+remote: deployed c193587
+To /home/ada/srv/site.git
+   404afb9..c193587  main -> main
+$ cat ~/www/index.html
+<h1>Bakery</h1>
+<p>Open from 7 to 13</p>
 ```
 
-Push to trigger:
+The loop matters. A push can bring several refs, one line each. A hook that reads only the first line works in every test with a single branch, and misses `main` on the day somebody pushes two.
 
-```bash
-git push origin main
-# output (server hook echoes back, prefixed with "remote:"):
-# remote: Deployed 9f3a1c2 to /var/www/myapp
+Files that Git has written and that are no longer in the commit are removed on the next checkout. Files that something else put there remain. If the deployment fails, the push has succeeded all the same, so the message is the only sign. For anything with a build, tests or more than one machine, let the hook only start the job, or use a CI service.
+
+### Backup
+
+A second repository is easily kept up to date:
+
+```console
+$ git clone -q --mirror ~/srv/site.git ~/backup.git
+$ git push -q origin --delete news
+$ git -C ~/backup.git remote update --prune
+From /home/ada/srv/site
+ - [deleted]         (none)     -> news
+$ git -C ~/backup.git branch
+* main
 ```
 
-Small mental picture of the flow:
+The mirror has all branches and tags, and this shows its weakness as well: it follows. A branch deleted or overwritten by mistake is deleted or overwritten in the mirror at the next update. `git push --mirror` from the server to another host has the same effect in the other direction, for it deletes whatever the server does not have. A mirror helps against a broken disk, not against a mistake.
 
-```
-dev -> push main ---> [bare repo hook] ---> sync files to /var/www/myapp ---> restart service
-```
+Against mistakes you need older states. A dated [bundle](https://github.com/djeada/Git-Notes/blob/main/notes/11_archive.md) for each night does that, or snapshots by your backup program. A plain `rsync` or `tar` of a repository that is in use can catch it in the middle of a push, with a branch whose objects were not copied yet. So make a snapshot of the file system, or let Git make the copy. Neither mirrors nor bundles contain the hooks and the `config` of the server; save them separately.
 
-### Practical use case 3: mirror to GitHub/GitLab while keeping on-prem as source of truth
+It also helps to switch on the reflog, which bare repositories do not have by default. Then an overwritten branch can be found on the server itself.
 
-Keep private control but still use hosted services for CI or collaboration. The server can push to an external remote after each update.
-
-Add a mirror remote on any clone (or via a server-side hook):
-
-```bash
-git remote add mirror git@github.com:org/myrepo.git
-git push --mirror mirror
-# output:
-# * [new branch] main -> main
-# * [new tag] v1.0 -> v1.0
+```console
+$ git -C ~/srv/site.git config core.logAllRefUpdates true
+$ git commit -q --allow-empty -m "Test the reflog"
+$ git push -q
+remote: deployed 1097a0b
+$ git -C ~/srv/site.git reflog show main
+1097a0b main@{0}: push
 ```
 
-Optional server-side hook snippet (append to `post-receive`):
+Last, restore a backup now and then: clone from it and run `git fsck` in the clone.
 
-```bash
-# inside the if [ "$branch" = "main" ]; then block
-git --git-dir=/opt/git/myrepo.git push --mirror mirror || echo "Mirror push failed"
-```
+### Reading without an account
 
-### Security and hygiene that actually helps
+Git can serve repositories in two more ways. `git daemon` offers them under `git://` addresses. It has no login and no encryption, so it is only for reading public code in a network you trust, and it exports only repositories which contain a file `git-daemon-export-ok`. Pushing is off unless you enable it, which you should not.
 
-Keep SSH key-only access. Keep the `git` user owning `/opt/git` and nothing else. Back up the bare repos like regular files; they’re self-contained. If you expose SSH to the internet, firewall it, fail2ban it, or tuck it behind a VPN. Updates for the OS and Git are boring and necessary; set a rhythm and stick to it.
+`git http-backend` is a CGI program that a web server such as nginx or Apache calls. With HTTPS in front it is the normal way for anonymous reading and for logins with a password. By default it accepts a push only when the web server has identified the user, and answers 403 otherwise. `GIT_HTTP_EXPORT_ALL` permits reading all repositories; it does not permit writing.
 
-Basic firewall (UFW) with SSH allowed:
+If you want to look at the history in a browser, `cgit` and `gitweb` show repositories read-only and need no database. Their setup depends on the web server and the distribution, so follow the package's own documentation. The web server's user must be able to read the repositories and should not be able to write them. A common mistake is to publish `/srv/git` as a whole and with it a repository that was meant to be private.
 
-```bash
-sudo apt install ufw
-sudo ufw allow OpenSSH
-sudo ufw enable
-sudo ufw status
-# output (example):
-# Status: active
-# To                         Action      From
-# --                         ------      ----
-# OpenSSH                    ALLOW       Anywhere
-# OpenSSH (v6)               ALLOW       Anywhere (v6)
-```
+### When this is enough
 
-Back up your repos (rsync and tar both work great):
+For one person, or a few who trust each other, a bare repository over SSH is a very good server. It needs hardly any memory, it is updated by the package manager, and there is little in it to attack or to break.
 
-```bash
-# rsync to another disk or host
-sudo rsync -a --delete /opt/git/ /backup/git/
+It has no pull requests, no issues, no rights per person and no CI. You notice the need for these when reviews happen by e-mail, or when somebody joins who should see only one repository. For rights alone there is Gitolite, which also works over one SSH user. For the rest there are self-hosted platforms such as Forgejo, Gitea or GitLab. They store bare repositories underneath too, so moving there later is one `git push --mirror`. In exchange you maintain a web application with a database, and its security updates cannot wait. If nobody in the team wants that duty, a hosted service is the more honest choice.
 
-# tar snapshot (quick & simple)
-sudo tar -C /opt -czf /backup/myrepos-$(date +%F).tar.gz git
-```
+### Questions
 
-Update the box:
+**1.** Somebody ran `git init` instead of `git init --bare` on the server. Cloning works. When does the mistake appear, and what is the cleanest repair?
 
-```bash
-sudo apt update && sudo apt upgrade -y
-```
+<details>
+<summary>Answer</summary>
 
-### Troubleshooting
+At the first push to the branch that is checked out there: `branch is currently checked out`. Pushes to other branches work. The cleanest repair is `git clone --mirror old new.git` on the server and using the new repository, after copying hooks and settings that you need.
 
-Most hiccups are permission or key issues. If pushes fail with “permission denied (publickey)”, the server didn’t accept your key. If pushes fail with “non-fast-forward”, your branch is behind—pull or rebase, then push. If you accidentally `git init` inside the bare repo directory from a client, you’re in the wrong place—work in your clone, not on the server.
+</details>
 
-Check SSH key is being used:
+**2.** You want to reject commits that contain files over 50 MB, and to send a chat message for every accepted push. Which hooks?
 
-```bash
-ssh -v git@yourserver 'echo ok'
-# output (look for):
-# Offering public key: /home/dev/.ssh/id_ed25519
-# Authenticated to yourserver (...)
-# ok
-```
+<details>
+<summary>Answer</summary>
 
-Fix repo permissions:
+`pre-receive` (or `update`, if one bad branch should not stop the others) for the size, because the decision must come before the refs move. `post-receive` for the message, because only then is it certain that the push was accepted.
 
-```bash
-sudo chown -R git:git /opt/git
-sudo find /opt/git -type d -exec chmod 755 {} \;
-sudo find /opt/git -type f -exec chmod 644 {} \;
-# 644 removes the execute bit from hooks, and Git silently skips non-executable hooks; restore it:
-sudo chmod 755 /opt/git/myrepo.git/hooks/post-receive
-sudo chmod -R 700 ~git/.ssh
-sudo chmod 600 ~git/.ssh/authorized_keys
-```
+</details>
 
-Resolve non-fast-forward:
+**3.** A colleague leaves. What do you do on a server with one `git` user, and what would you have to do if everybody used the same password?
 
-```bash
-git pull --rebase origin main
-git push origin main
-# output:
-# Successfully rebased and updated refs/heads/main.
-```
+<details>
+<summary>Answer</summary>
 
-Verify the remote URL:
+Delete the line with his key from `authorized_keys`; nobody else notices anything. With a shared password you would have to change it and tell everyone. This is why each person, and each machine, gets a key of its own.
 
-```bash
-git remote -v
-# output:
-# origin  git@yourserver:/opt/git/myrepo.git (fetch)
-# origin  git@yourserver:/opt/git/myrepo.git (push)
-```
+</details>
 
-### Optional lightweight web UI
+**4.** The backup is a mirror that is updated every ten minutes. On Friday evening someone force-pushes an empty `main`. On Monday you notice. Where can the old commits still be?
 
-Sometimes you just want a simple window into your repos without adopting a whole platform. That’s what cgit and gitweb give you: a fast, read-only catalog of your bare repos with clickable history, diffs, blame, and tarball downloads. They don’t change your Git workflow at all; pushes still happen over SSH, and the web UI only reads from the same `/opt/git/*.git` directories. You can put it behind HTTPS and basic auth for internal eyes, expose it read-only to CI and stakeholders, or leave it on a private network. Think of it as a static-feeling dashboard backed by your live repos—zero database, tiny surface area, and easy to back up or blow away.
+<details>
+<summary>Answer</summary>
 
-```
-Browser
-   |
-   v
-[ Nginx/Apache ] --(CGI/FastCGI)--> [ cgit/gitweb ] --(read-only)--> /opt/git/*.git
-                                                         |
-                                                         +-- renders commits, diffs, trees
-```
+Not on `main` in the mirror, which followed within ten minutes. The commit objects are probably still in both repositories, since Git deletes unreachable objects only after a grace period of two weeks by default; `git fsck --lost-found` finds them. The easier places are any developer's clone, the server's reflog if it was switched on, and dated bundles.
 
-cgit quick path on Debian/Ubuntu. You install cgit and a tiny CGI wrapper, point it at your repo directory, and let your web server hand off requests. The result is a snappy index page with per-repo views and RSS/Atom feeds you can wire into chat or dashboards.
-
-```bash
-# Install cgit (UI), fcgiwrap (runs CGI), and a web server (pick one)
-sudo apt update
-sudo apt install -y cgit fcgiwrap nginx apache2-utils
-
-# Make sure your repos are where you expect
-sudo ls /opt/git | head
-# output (example):
-# myrepo.git
-# infra.git
-# website.git
-```
-
-Tell cgit where to look and how to present things. The config is plain text; the important bit is `scan-path`, which walks a directory and treats `*.git` as repos. You can group by path segments, enable blame/diff links, and set a friendly title.
-
-```bash
-# /etc/cgitrc
-sudo tee /etc/cgitrc >/dev/null <<'CFG'
-# where to find bare repos
-scan-path=/opt/git
-
-# top-level branding
-root-title=Company Git
-root-desc=Fast, read-only views of our repositories
-
-# organize list by folder names (e.g., libs/foo.git -> section "libs")
-section-from-path=1
-
-# useful features
-enable-git-config=1
-enable-index-owner=1
-enable-index-links=1
-enable-log-filecount=1
-enable-log-linecount=1
-enable-commit-graph=1
-enable-blame=1
-enable-diff=1
-
-# cache to speed up large repos (tune for your box)
-cache-size=512
-CFG
-```
-
-Wire cgit into Nginx. The `fcgiwrap` service runs the CGI binary; Nginx forwards requests to it. You can mount it at `/cgit/` to keep things tidy. While you’re here, you can also enable smart HTTP cloning so read-only clones work over HTTPS in addition to SSH.
-
-```bash
-# Nginx site: /etc/nginx/sites-available/cgit
-sudo tee /etc/nginx/sites-available/cgit >/dev/null <<'NGX'
-server {
-    listen 80;
-    server_name _;
-
-    # cgit UI at /cgit/
-    location /cgit/ {
-        root /usr/lib;
-        fastcgi_param SCRIPT_FILENAME /usr/lib/cgit/cgit.cgi;
-        fastcgi_param PATH_INFO $uri;
-        include fastcgi_params;
-        fastcgi_pass unix:/run/fcgiwrap.socket;
-    }
-
-    # static assets shipped with cgit (CSS, logo)
-    location /cgit.css {
-        root /usr/share/cgit;
-    }
-    location /cgit.png {
-        root /usr/share/cgit;
-    }
-
-    # optional: smart HTTP for read-only clones via /git/
-    # e.g., git clone http://server/git/myrepo.git
-    location /git/ {
-        root /opt;
-        gzip off;
-        include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME /usr/lib/git-core/git-http-backend;
-        fastcgi_param GIT_HTTP_EXPORT_ALL "";
-        # PATH_INFO is /git/myrepo.git/..., so the project root is /opt (-> /opt/git/myrepo.git)
-        fastcgi_param GIT_PROJECT_ROOT /opt;
-        fastcgi_param PATH_INFO $uri;
-        fastcgi_pass unix:/run/fcgiwrap.socket;
-        # Make sure repos have git-daemon-export-ok or rely on GIT_HTTP_EXPORT_ALL above
-    }
-}
-NGX
-
-# Enable site and start services
-sudo ln -s /etc/nginx/sites-available/cgit /etc/nginx/sites-enabled/cgit
-sudo systemctl enable --now fcgiwrap
-sudo systemctl reload nginx
-
-# Quick smoke test
-curl -I http://localhost/cgit/
-# output:
-# HTTP/1.1 200 OK
-# Content-Type: text/html
-```
-
-Lock it down or open it up, your call. For internal-only, keep it on a private network or put simple basic auth in front; for public read-only, just serve it over HTTPS. Basic auth is enough for “only the team can see this,” while write access still flows over SSH keys to the bare repos.
-
-```bash
-# Create an htpasswd file for Nginx basic auth
-sudo htpasswd -c /etc/nginx/.cgit.htpasswd alice
-# (enter a password)
-# Then add to the /cgit/ location block:
-#   auth_basic "Restricted";
-#   auth_basic_user_file /etc/nginx/.cgit.htpasswd;
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-GitWeb alternative if you prefer the classic look. Same idea—scan a directory of bare repos and render HTML—but with a slightly different aesthetic and defaults. It plays well with Apache out of the box and is perfectly fine for small to mid-sized setups.
-
-```bash
-sudo apt install -y gitweb apache2
-# Point GitWeb at /opt/git
-sudo sed -i 's|^\$projectroot =.*|$projectroot = "/opt/git";|' /etc/gitweb.conf
-
-# Enable Apache config that ships with GitWeb
-sudo a2enconf gitweb
-sudo systemctl reload apache2
-
-curl -I http://localhost/gitweb/
-# output:
-# HTTP/1.1 200 OK
-# Content-Type: text/html; charset=UTF-8
-```
-
-A couple of sanity checks and gotchas that save time. Make sure the web server user can read the repos but not write to them; world-readable is fine for public read-only, or keep it group-readable and add the web user to the `git` group for internal sites. If the page is blank, it’s usually a CGI miswire—verify `fcgiwrap` is running and the `SCRIPT_FILENAME` path points to `cgit.cgi`. If cloning over HTTP 404s, check the `/git/` location, `GIT_PROJECT_ROOT`, and that your repo is actually under `/opt/git` and ends with `.git`.
-
-```bash
-# Permissions for internal read-only (web server is in group 'git')
-sudo chgrp -R git /opt/git
-sudo find /opt/git -type d -exec chmod 755 {} \;
-sudo find /opt/git -type f -exec chmod 644 {} \;
-sudo chmod 755 /opt/git/myrepo.git/hooks/post-receive   # keep hooks executable
-sudo usermod -aG git www-data
-```
-
-Once it’s up, it becomes a pleasant habit: paste a link to a commit in chat, skim a blame line during code review, let PMs browse the changelog without needing Git installed, and hook the feed URL into your release channel. It’s the low-maintenance way to make your on-prem Git feel visible without turning it into a whole new platform.
-
-### Quick reference (do these in order)
-
-I. Install Git, make a bare repo, ensure `git:git` owns it.
-
-```bash
-sudo apt install git
-sudo mkdir -p /opt/git/myrepo.git
-sudo git init --bare --initial-branch=main /opt/git/myrepo.git
-sudo chown -R git:git /opt/git
-```
-
-II. Create the `git` user and load developer keys.
-
-```bash
-sudo adduser --disabled-password --gecos "" git
-sudo -u git mkdir -p ~git/.ssh && sudo -u git chmod 700 ~git/.ssh
-sudo -u git touch ~git/.ssh/authorized_keys && sudo -u git chmod 600 ~git/.ssh/authorized_keys
-echo "ssh-ed25519 <SSH-PUBLIC-KEY> dev@laptop" | sudo tee -a ~git/.ssh/authorized_keys
-```
-
-III. Clone and push from a dev machine.
-
-```bash
-git clone git@yourserver:/opt/git/myrepo.git
-cd myrepo
-echo "ok" > README.md && git add README.md && git commit -m "init" && git push -u origin main
-```
-
-A final mental model to carry around:
-
-```
-[devs & CI] <--> ssh://git@server/opt/git/*.git  (bare repos)
-                    |
-                    +--> hooks (deploy, mirror, notify)
-                    |
-                    +--> backups (rsync/tar)
-```
-
-That’s it. You’ve got a clean, self-hosted Git setup that’s easy to reason about, easy to secure, and easy to extend when you need more.
+</details>

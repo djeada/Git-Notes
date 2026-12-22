@@ -1,461 +1,194 @@
-## Why Learn Git?
+## Introduction to Version Control
 
-Git is a powerful and widely used version control system that helps you manage code changes, work with others, and keep projects safe. Think of it as a digital timeline you can jump back to whenever something goes wrong. Here are some straightforward reasons to learn Git:
+You keep recipes in a folder. Tonight the soup is far too salty, although it was good last month. What did the recipe say then? When did it change, and why?
 
-- Most software teams rely on Git. It’s a skill that employers actively look for.
-- By pushing to an external server (like GitHub), you’ll have a safe backup of your codebase.
-- Every version of your project is saved. You can always rewind to a point where your code functioned correctly.
-- If you break something, you can revert to a stable commit and troubleshoot from there.
-- For those using multiple machines or virtual environments, Git keeps everything in sync.
-- Git lets multiple people work on the same codebase, handling merge conflicts and version tracking.
-- GitHub is a great place to show off your projects to potential employers or collaborators.
+A plain folder cannot answer. It knows only its present state. People help themselves with copies, `soup_old.txt`, `soup_final.txt`, `soup_final2.txt`, and after a while nobody can say how the copies differ, or which soup goes with which shopping list.
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│                    GIT / SOURCE CONTROL FLOW                         │
-└──────────────────────────────────────────────────────────────────────┘
+A version control system keeps the past for you. You tell it when the project is in a state worth remembering, and it stores that state with your name, the date and a sentence about the reason. Here is the same folder with Git:
 
-main branch
-───────────
-
-   ┌──────────┐     ┌──────────┐                      ┌──────────────┐
-   │ Commit 1 │ ──▶ │ Commit 2 │ ───────────────────▶ │ Merge commit │ ──▶ Latest
-   └──────────┘     └──────────┘                      └──────────────┘
-                         │                                   ▲
-                         │ branch                            │ merge back
-                         ▼                                   │
-                   ┌──────────────┐                          │
-                   │ Commit 2a    │ ─────────────────────────┘
-                   │ (feature)    │
-                   └──────────────┘
+```console
+$ ls
+bread.txt
+shopping.txt
+soup.txt
+$ git log --oneline
+885943f Buy yeast
+cff6b7f Salt the soup for a dinner with 12 guests
+7f9b8e3 Add yeast to bread
+5c81409 Add bread, soup and shopping list
 ```
 
-- Each **box** (e.g., `COMMIT #1`) represents a snapshot of the project at a certain point in time.
-- Lines and arrows show how commits progress linearly—or branch and merge.
-- **Branch off**: You create a new line of development to add features or test ideas.
-- **Merge**: You bring changes from a branch back into the main line of development.
+Four states are stored, the newest first. The second entry already looks suspicious:
 
-The main idea is:
+```console
+$ git show --format="%h %an, %as%n%s%n" HEAD~1
+cff6b7f Ada, 2026-03-02
+Salt the soup for a dinner with 12 guests
 
-1. **Fork** → get your own copy.  
-2. **Clone** → edit locally.  
-3. **Commit & Push** → updates to your fork.  
-4. **Pull Request** → propose changes back to the original repo.
 
-### Who is Using Git?
-
-Git is used in many fields, from open-source communities to government agencies:
-
-- One of the largest, most important open-source projects is maintained in a Git repository.
-- Scientists at NASA rely on Git for code management and collaboration.
-- Facebook’s popular JavaScript library is developed using Git, underscoring its role in modern front-end development.
-- Even organizations like the NSA have GitHub repositories.
-- Projects like the “Dive into Deep Learning” book are kept organized with Git, allowing authors and contributors to update content smoothly.
-
-### Git Configuration
-
-Before doing anything else, tell Git who you are by setting your user name and email. This ensures your commits are properly labeled.
-
-I. Open your terminal (or command prompt).
-
-II. Set your user name:
-
-```bash
-git config --global user.name "Your Name"
+diff --git a/soup.txt b/soup.txt
+index e319665..0bcd622 100644
+--- a/soup.txt
++++ b/soup.txt
+@@ -1 +1 @@
+-3 leeks, 4 potatoes, 1 l stock, 5 g salt
++3 leeks, 4 potatoes, 1 l stock, 15 g salt
 ```
 
-III. Set your email:
+There is the answer. Ada tripled the salt for a dinner with many guests, and nobody set it back. The line with `-` is the old text and the line with `+` the new one. We can also read the file as it was before, without touching anything in the folder:
 
-```bash
-git config --global user.email "you@example.com"
+```console
+$ git show HEAD~2:soup.txt
+3 leeks, 4 potatoes, 1 l stock, 5 g salt
 ```
 
-IV. You can confirm your configuration by running:
+A stored state is called a *commit*, and the project folder together with all its commits is a *repository*. (`HEAD~1` means "one commit before the current one". [Understanding HEAD](https://github.com/djeada/Git-Notes/blob/main/notes/05_head.md) explains such names. The examples are real output. In your own repositories the hashes, those short codes like `cff6b7f`, will be different.)
 
-```bash
-git config --list
+### A commit is a snapshot
+
+`git show` printed a difference, so it is natural to think that Git stores differences. It does not. A commit records the *whole project*, every tracked file with its complete content. The difference is calculated when you ask for it, by comparing two such records.
+
+We can look at one directly:
+
+```console
+$ git cat-file -p HEAD
+tree b412ac09323639b98efa1c28d36e2815a7b9aa07
+parent cff6b7f76fe27d0f21a093a36b6d9eec57f450e9
+author Ada <ada@example.com> 1772445600 +0000
+committer Ada <ada@example.com> 1772445600 +0000
+
+Buy yeast
 ```
 
-Expected output (example):
+This is the entire commit. `tree` names the list of files, `parent` names the commit before it, and the rest says who, when and why. (The large number is the time in seconds since 1970.) There is no diff in it. The list of files looks like this:
 
-```
-user.name=Your Name
-user.email=you@example.com
-core.editor=vim
-...
-```
-
-You’ll see Git settings like `user.name` and `user.email`. If they match what you entered, you’re good to go.
-
-If you need different credentials for a single project, omit `--global` to apply the settings only to that repository.
-
-#### Configuration Scopes
-
-Git stores configuration at three levels, from lowest to highest precedence:
-
-1. **System** (`--system`): Applies to every user on the machine. Stored in `/etc/gitconfig`.
-2. **Global** (`--global`): Applies to your user account. Stored in `~/.gitconfig`.
-3. **Local** (`--local`): Applies only to a single repository. Stored in `.git/config`.
-
-A local setting always wins over global, which wins over system. To inspect each level:
-
-```bash
-git config --system --list    # system-wide settings
-git config --global --list    # your user settings
-git config --local --list     # this repo only
+```console
+$ git ls-tree --abbrev HEAD
+100644 blob ec4270d	bread.txt
+100644 blob d75c07d	shopping.txt
+100644 blob 0bcd622	soup.txt
+$ git ls-tree --abbrev HEAD~1
+100644 blob ec4270d	bread.txt
+100644 blob ad7b94f	shopping.txt
+100644 blob 0bcd622	soup.txt
 ```
 
-#### Useful Configuration Options
+Each line gives a file name and the hash of its content. Only `shopping.txt` changed in the last commit, and only its hash is different. The other two lines are the same in both lists, so they point to the same stored content.
 
-```bash
-# Set your default branch name for new repos (modern standard)
-git config --global init.defaultBranch main
+This is why complete snapshots cost so little. Our four commits list three files each, twelve entries together. How many different contents are behind them?
 
-# Enable colored output
-git config --global color.ui auto
-
-# Set your preferred editor (e.g., vim, nano, code --wait)
-git config --global core.editor "vim"
-
-# Store credentials so you don't retype passwords
-git config --global credential.helper cache
+```console
+$ for c in $(git rev-list HEAD); do git ls-tree $c; done | wc -l
+12
+$ for c in $(git rev-list HEAD); do git ls-tree $c; done | sort -u | wc -l
+6
 ```
 
-### Setting Up SSH
+![Four commits as columns and three files as rows. Six cells hold new content, the other six point to content that is already stored](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/intro_snapshots.svg)
 
-Using SSH with Git is more secure and saves you from typing your credentials every time you push or pull. Below is a step-by-step guide:
+Two more things follow from the way a commit is built. Its hash is calculated from everything in it, including the hash of the parent. If one letter in an old commit changed, its hash would change, and then the hash of every commit after it. So a commit never changes. Commands that seem to edit history in truth write new commits beside the old ones.
 
-I. Check if you already have an SSH key:
+And since every commit names its parent, the commits form a chain. Two people can start from the same commit and continue separately. That gives two chains with a common beginning, called *branches*, and a commit with two parents can join them again. [Working with Branches](https://github.com/djeada/Git-Notes/blob/main/notes/04_working_with_branches.md) is about this, and [Git Internals](https://github.com/djeada/Git-Notes/blob/main/notes/17_git_internals.md) opens the storage itself.
 
-```bash
-ls -al ~/.ssh
+### Three places for a file
+
+Git does not take a snapshot whenever you save a file. You decide when, and also what goes in. For this there is a place between your folder and the history:
+
+- The *working directory* is the folder you see. You edit here.
+- The *staging area*, also called the *index*, holds the content for the next commit.
+- The *repository* holds the commits. It lives in the hidden directory `.git`.
+
+`git add` copies a file from the first place to the second, and `git commit` makes a snapshot of the second. Let us repair the soup and also begin a new recipe that is not ready yet:
+
+```console
+$ echo "3 leeks, 4 potatoes, 1 l stock, 5 g salt" > soup.txt
+$ echo "apples, ???" > cake.txt
+$ git add soup.txt
+$ git status --short
+M  soup.txt
+?? cake.txt
 ```
 
-Expected output (example):
+`M` means that `soup.txt` is modified, and its position in the first column means that the change is staged. `??` marks a file that Git does not track. Only the soup goes into the commit:
 
-```
--rw------- 1 user user 1679 Jan  1 00:00 id_rsa
--rw-r--r-- 1 user user  400 Jan  1 00:00 id_rsa.pub
-```
-
-- `id_rsa` is your private key.  
-- `id_rsa.pub` is your public key.  
-
-If you see these files, you already have an SSH key pair.
-
-II. Generate a new SSH key (if you don’t have one already):
-
-```bash
-ssh-keygen -t rsa -C "you@example.com"
+```console
+$ git commit -m "Set salt in soup back to 5 g"
+[main 097db7a] Set salt in soup back to 5 g
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+$ git status --short
+?? cake.txt
 ```
 
-Expected prompt (simplified):
+![The working directory, the staging area and the repository, with the commands that move content between them](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/intro_three_areas.svg)
 
-```
-Enter file in which to save the key (/home/user/.ssh/id_rsa):
-Enter passphrase (empty for no passphrase):
-Enter same passphrase again:
-```
+The middle place looks like a detour at first. It lets you work on several things at once and still write a history in which each commit is about one thing. That history is what helped us with the salt. Had the change been one of thirty in a commit called "Updates", we would have found it later and learned nothing about the reason. [Making Changes](https://github.com/djeada/Git-Notes/blob/main/notes/03_making_changes.md) covers staging and committing in full.
 
-Press Enter to accept the default file location, and optionally type a passphrase for extra security. When complete, you'll have `id_rsa` (private) and `id_rsa.pub` (public) in `~/.ssh`.
+### Every copy has the whole history
 
-**Modern recommendation:** ED25519 keys are shorter, faster, and more secure than RSA. If your systems support it (most do since OpenSSH 6.5+), prefer:
+Older systems such as Subversion keep the history on a server. Your machine has the current files, and `log` or `commit` needs the network. Git is *distributed*. A clone contains all the commits, so you can read the history, compare versions and commit on a train. Only exchanging commits with others needs a connection.
 
-```bash
-ssh-keygen -t ed25519 -C "you@example.com"
-```
+Here is the extreme case. Bob clones the repository from the server, and then the server is lost:
 
-This creates `id_ed25519` and `id_ed25519.pub` in `~/.ssh`.
-
-**Using SSH Agent (avoid retyping passphrases):**
-
-If you protected your key with a passphrase (recommended), add it to `ssh-agent` so you type it once per session:
-
-```bash
-eval "$(ssh-agent -s)"
-ssh-add ~/.ssh/id_ed25519
+```console
+$ git clone -q ~/server.git ~/bob
+$ rm -rf ~/server.git
+$ git -C ~/bob log --oneline
+885943f Buy yeast
+cff6b7f Salt the soup for a dinner with 12 guests
+7f9b8e3 Add yeast to bread
+5c81409 Add bread, soup and shopping list
 ```
 
-III. View your public key:
+Bob has everything the server had, and `git clone --bare` from his copy makes a new server. He does not have our repair of the soup, though. We committed it but never pushed it, so it existed only on our machine. This is worth remembering when Git is called a backup. A commit protects you from your own mistakes. Only a commit that was *pushed* to another machine protects you from a broken disk, and a file that was never committed is not protected at all.
 
-```bash
-cat ~/.ssh/id_rsa.pub
-```
+Git itself needs neither a server nor an account. GitHub and GitLab are services that host repositories and add things around them, such as reviews and issue lists. [Synchronization](https://github.com/djeada/Git-Notes/blob/main/notes/09_synchronization.md) explains how commits travel, and [Branching Strategies](https://github.com/djeada/Git-Notes/blob/main/notes/14_branching_strategies.md) how teams organize the work, including forks and pull requests.
 
-Expected output (example):
+### Where Git fits and where it does not
 
-```
-ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDNKnZ8... you@example.com
-```
+Linus Torvalds wrote Git in 2005 for the Linux kernel, which thousands of people develop together. Today it is the usual choice for software of every size, from the React library to a folder of scripts that only you use. It works as well for anything else made of text: LaTeX papers, notes, configuration. The textbook *Dive into Deep Learning* is written in a public Git repository, for example.
 
-This is the text you need to copy and paste into GitHub. Don’t share your private key (`id_rsa`) with anyone.
+It fits badly where files are large and not text. Git can store any file, but for text it can do two things that fail for a video or a packed image. It can show a readable difference, and it can store similar versions together, because most of the content repeats. The figure shows a measurement. A text file and a file of random bytes, each about 1 MB, were changed and committed 20 times. The random file stands for a compressed format, in which a small edit changes nearly all the bytes.
 
-IV. Add your SSH key to GitHub:
+![Size of the .git directory over 20 commits. It stays almost flat for the text file and grows by the full file size with every commit for the binary file](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/intro_repository_size.svg)
 
-- Log in to GitHub and go to Settings > SSH and GPG keys.
-- Click New SSH key, give it a title (e.g., “Laptop Key”), paste the public key into the "Key" field, and Save.
+With the text file the repository stays at 0.06 MB, less than the file itself, since text also compresses well. With the binary file it reaches 20 MB, and everybody who clones the project downloads all of it. For such files there is Git LFS, an extension that keeps them on a server and puts only small text pointers into the commits. Files that a program can produce again, such as compiled output, do not belong in the repository at all.
 
-V. Test the SSH connection:
+The second limit is meaning. Git compares lines and knows nothing about what they say. It will tell you that 5 became 15. Why it did, only the commit message can tell.
 
-```bash
-ssh -T git@github.com
-```
+### Questions
 
-Expected output (example):
+**1.** A project has 200 files. You change two of them and commit. How many files does the new commit record, and how many new file contents does Git store?
 
-```
-Hi username! You've successfully authenticated, but GitHub does not provide shell access.
-```
+<details>
+<summary>Answer</summary>
 
-If you see that message, you’ve successfully connected to GitHub via SSH. You’re ready to push, pull, and clone without typing a password each time.
+It records all 200. Only two contents are new. The other 198 entries carry the same hashes as in the commit before and point to content that is already stored.
 
-## Fork a Repo
+</details>
 
-When you fork a repository on GitHub, you create your own copy that you can edit freely. Your changes stay separate from the original (“upstream”) project until you decide to share them via a pull request. This is handy if you want to propose edits or new features without risking the original codebase.
+**2.** You notice a typing error in a message ten commits ago and have it corrected. Why do the nine commits after it get new hashes too, although their files are the same?
 
-```
-.____________________________________________________.
-|                                                    |
-|                      FORK FLOW                     |
-|____________________________________________________|
+<details>
+<summary>Answer</summary>
 
-                    ( GitHub )
-.---------------------------------------.
-|            Original Repo              |
-|---------------------------------------|        You click
-|  Hosted under author’s account        |  ---->  "Fork"
-|  e.g. github.com/author/repo_link     |
-'---------------------------------------'
-                    |
-                    | (Fork creates a copy under your account)
-                    v
-.---------------------------------------.
-|            Your Forked Repo           |
-|---------------------------------------|
-|  Hosted under your_username account   |
-|  e.g. github.com/your_username/repo   |
-'---------------------------------------'
-```
+The hash covers the message, so the corrected commit has a new one. The next commit contains the hash of its parent, so its content has changed as well, and so on up to the newest.
 
-- **Original Repo**: The main project on GitHub that you don’t directly control.
-- **Fork**: You get a full copy under **your** GitHub account. You can modify it freely without affecting the original.
-- Later, if you want your changes to be considered for the original repository, you open a Pull Request.
+</details>
 
-**How to fork a repository**:
+**3.** Your laptop is stolen. The project was on GitHub. What exactly have you lost?
 
-1. Go to the GitHub page of the repository you want to fork.
-2. Click the *Fork* button (near the top-right of the page).
+<details>
+<summary>Answer</summary>
 
-You’ll now have your own version (fork) of that repository under your GitHub account.
+All commits you had not pushed, on every branch, and everything that was never committed: edits, staged content, stashes, untracked and ignored files. The pushed commits come back with `git clone`.
 
-### Cloning a Forked Repository
+</details>
 
-To work on your new fork locally, clone it to your machine:
+**4.** In the example, what would the commit have contained if you had run `git add .` instead of `git add soup.txt`?
 
-```bash
-git clone git@github.com:your_username/repo_link
-```
+<details>
+<summary>Answer</summary>
 
-Expected output (example):
+Both files, so the unfinished cake would have been in the history, under a message that speaks only of soup.
 
-```
-Cloning into 'repo_link'...
-remote: Enumerating objects: 107, done.
-remote: Counting objects: 100% (107/107), done.
-remote: Compressing objects: 100% (79/79), done.
-remote: Total 107 (delta 33), reused 89 (delta 16)
-Receiving objects: 100% (107/107), 21.47 KiB | 2.15 MiB/s, done.
-Resolving deltas: 100% (33/33), done.
-```
-
-Git is copying all the files from your forked repository on GitHub to your local machine. Once it’s done, you’ll have a new folder named `repo_link` (or whatever the repository is called).
-
-### Adding the Upstream Repository
-
-To keep your fork up-to-date with the original repository, you need to add the upstream (the source you forked from) as another remote.
-
-I. Move into your local repository:
-
-```bash
-cd repo_link
-```
-
-There’s no output unless the folder doesn’t exist. If you see an error, double-check the directory name.
-
-II. Add the upstream remote:
-
-```bash
-git remote add upstream https://github.com/author/repo_link
-```
-
-Usually, there is no output if successful. If you see an error like `fatal: remote upstream already exists.`, it means the remote name “upstream” is already taken or was added before.
-
-*Why do this?* You now have two remotes:
-
-- *origin* (your fork on GitHub)
-- *upstream* (the original repository you forked)
-
-### Staying Up-to-Date with Upstream
-
-When the original repository gets new commits, you can fetch and merge them into your fork so you’re always working with the latest changes.
-
-I. Fetch updates from upstream:
-
-```bash
-git fetch upstream
-```
-
-Expected output (example):
-
-```
-remote: Enumerating objects: 10, done.
-remote: Counting objects: 100% (10/10), done.
-remote: Compressing objects: 100% (5/5), done.
-remote: Total 10 (delta 4), reused 10 (delta 4)
-From github.com:author/repo_link
-
-* [new branch] main -> upstream/main
-```
-
-Git sees new branches or commits in the upstream repository and downloads them to your local machine, labeling them under `upstream/`.
-
-II. Merge the upstream branch into your local branch:
-
-```bash
-git merge upstream/branch_name
-```
-
-Replace `branch_name` with the actual branch you want to update (e.g., `main` or `master`).
-
-Expected output (simplified example):
-
-```
-Updating ab1c2d3..ef4g5h6
-Fast-forward
-README.md         |   5 +++++
-src/new_feature.c |  30 +++++++++++++++++++++++++
-2 files changed, 35 insertions(+)
-```
-
-You’ve successfully merged upstream’s changes into your local branch, and Git shows you which files changed and how many lines were added or removed.
-
-### Creating a Pull Request
-
-When you’re ready to share your changes with the original project, you create a pull request (PR).
-
-```
-.________________________________________________________.
-|                                                        |
-|                    PULL REQUEST FLOW                   |
-|________________________________________________________|
-
-(Local Machine)             (Your Fork)                (Original Repo)
-      │                          │                            │
-      │ git push origin          │                            │
-      │------------------------->│ (on GitHub)                │
-      │                          │                            │
-      │    [Open Pull Request]   │                            │
-      │                          │ ----> [Proposed Changes] ->│
-      │                          │                            │
-      │                          v                            v
-      │                   .------------------.          .------------------.
-      │                   |    Compare &     |          |                  |
-      │                   |   Review Changes |   <----- | Maintainers      |
-      │                   '------------------'          |  Merge or Close  |
-      │                          │                      '------------------'
-      │                          v
-      │              [Potential Merge]                    
-      │                          │                            
-      v                          v                            
-.----------------.        .---------------.                      
-|  Continue Dev  |        | Original Repo | <--- Updated if PR is merged
-'----------------'        '---------------'
-```
-
-- **Local Machine**: You do your work here, commit changes, then push them to **your fork**.
-- **Your Fork**: On GitHub, it holds your changes. You open a **Pull Request** from here.
-- **Original Repo**: Maintainers review the Pull Request. If approved, they merge your changes into the original project.  
-
-Here’s the process:
-
-I. Commit and push your changes to your fork:
-
-```bash
-git add .
-git commit -m "Describe your changes"
-git push origin branch_name
-```
-
-Expected output (after `git push`, for example):
-
-```
-Counting objects: 5, done.
-Compressing objects: 100% (3/3), done.
-Total 3 (delta 2), reused 0 (delta 0)
-To github.com:your_username/repo_link.git
-
-* [new branch]   branch_name -> branch_name
-```
-
-Your local commits are now uploaded to your fork on GitHub in the specified branch.
-
-II. Create the pull request on GitHub:
-
-- Go to your fork on GitHub.
-- Click Pull Request.
-- Click the New Pull Request or Create Pull Request button.
-- Provide a clear title and description so maintainers understand what your changes do.
-
-### Handling Pull Requests (as the Maintainer)
-
-If you maintain the upstream repository and someone else has opened a PR, you can fetch their code, review it locally, and merge it if everything checks out.
-
-I. Go to your local copy of the upstream repository:
-
-```bash
-cd path/to/your/local/repo
-```
-
-II. Add the contributor’s repo as a remote:
-
-```bash
-git remote add other_user https://github.com/other_user/repo_link
-```
-
-No output if successful. If you see `fatal: remote other_user already exists.`, pick a different remote name.
-
-III. Fetch and merge the contributor’s changes:
-
-```bash
-git fetch other_user
-git merge other_user/branch_name
-```
-
-Expected output (example):
-
-```
-From github.com:other_user/repo_link
-
-* [new branch]   feature   -> other_user/feature
-Updating d3a4e5f..a1b2c3d
-Fast-forward
-file_added_by_contributor.py  | 20 ++++++++++++++++++++
-```
-
-You’ve fetched the new branch, and Git shows that it merged contributor changes into your local branch.
-
-IV. Push the merged changes to GitHub:
-
-```bash
-git push origin branch_name
-```
-
-Expected output:
-
-```
-Everything up-to-date
-```
-
-or a short log of updated objects.
-
-Your local changes are now synced to GitHub. The pull request will usually show as merged on the GitHub website.
+</details>

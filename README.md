@@ -1,185 +1,96 @@
 # Git Notes
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Contributions Welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg?style=flat)](#contributing)
-[![GitHub Stars](https://img.shields.io/github/stars/djeada/Git-Notes.svg)](https://github.com/djeada/Git-Notes/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/djeada/Git-Notes.svg)](https://github.com/djeada/Git-Notes/network)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A comprehensive curated collection of Git documentation, commands, and best practices designed to serve as both a learning resource and quick reference guide.
+Seventeen notes that explain what Git does, and not only which command to type. Each starts from a situation you know, tries the commands out in a small repository and looks at what changed. The output you see is real: a script runs more than 900 commands from the notes and compares every line.
 
-<div align="center">
-  <img width="512" height="512" alt="Git Version Control System" src="https://github.com/user-attachments/assets/fca29073-7a9c-4d78-9b69-3556a5436237" />
-</div>
+![For six commands: which of committed, staged, edited and new content stays, can be found again, or is gone](notes/resources/plots/danger_what_survives.svg)
 
-## 📚 Table of Contents
+*What do the feared commands really destroy? Each was run in a new repository, and the content was searched for afterwards. From [Dangerous Commands](notes/16_dangerous_commands.md).*
 
-- [Overview](#overview)
-- [Documentation Structure](#documentation-structure)
-- [Quizzes](#quizzes)
-- [Getting Started](#getting-started)
-- [Core Topics](#core-topics)
-- [Advanced Concepts](#advanced-concepts)
-- [Best Practices](#best-practices)
-- [External Resources](#external-resources)
-- [Contributing](#contributing)
-- [License](#license)
-- [Support](#support)
+## I Need Help Now
 
-## 📖 Overview
+| What happened | Where to look |
+| --- | --- |
+| I committed the wrong thing | [Making Changes](notes/03_making_changes.md) |
+| My commits have disappeared | [Dangerous Commands](notes/16_dangerous_commands.md) |
+| Git says "detached HEAD" | [Understanding HEAD](notes/05_head.md) |
+| I have a merge conflict | [Working with Branches](notes/04_working_with_branches.md) |
+| My push was rejected | [Synchronization](notes/09_synchronization.md) |
+| I must switch branches, but I am not finished | [Stashing Files](notes/07_stashing_files.md) |
+| There is a password in the history | [Dangerous Commands](notes/16_dangerous_commands.md) |
+| Something broke, and I do not know when | [Observing a Repository](notes/08_observing_repository.md) |
 
-This repository provides structured, comprehensive documentation covering Git version control system fundamentals through advanced workflows. Each topic is meticulously organized with practical examples, command references, and real-world scenarios to facilitate both learning and day-to-day development work.
+## The Notes
 
-### Target Audience
-- **Beginners**: New to version control seeking foundational knowledge
-- **Intermediate Users**: Developers looking to deepen Git understanding
-- **Advanced Practitioners**: Teams implementing sophisticated Git workflows
-- **Educators**: Instructors teaching version control concepts
+They can be read in order, like a course. Notes 1 to 5 are the foundation. After them you can pick what you need.
 
-## 📁 Documentation Structure
+**Foundations**
 
-### Core Topics
+1. [Introduction to Version Control](notes/01_introduction_to_version_control.md): why a folder is not enough, and what a commit is
+2. [Creating a Repository](notes/02_create_repository.md): init, clone, settings and ignored files
+3. [Making Changes](notes/03_making_changes.md): the three versions of every file, and how to take things back
+4. [Working with Branches](notes/04_working_with_branches.md): merging, conflicts and rebasing
+5. [Understanding HEAD](notes/05_head.md): how Git knows where you are
 
-| Topic | Description | Skill Level |
-|-------|-------------|-------------|
-| [Introduction to Version Control](notes/01_introduction_to_version_control.md) | Fundamental concepts and Git basics | Beginner |
-| [Creating a Repository](notes/02_create_repository.md) | Repository initialization and setup | Beginner |
-| [Making and Managing Changes](notes/03_making_changes.md) | Staging, committing, and change management | Beginner |
-| [Working with Branches](notes/04_working_with_branches.md) | Branch creation, switching, and management | Intermediate |
-| [The HEAD Pointer](notes/05_head.md) | Understanding Git's reference system | Intermediate |
+**Everyday work**
 
-### Advanced Concepts
+6. [Tags](notes/06_tags.md): names for versions
+7. [Stashing Files](notes/07_stashing_files.md): putting unfinished work aside
+8. [Observing a Repository](notes/08_observing_repository.md): log, diff, blame, and finding a bug by bisection
+9. [Synchronization](notes/09_synchronization.md): fetch, pull and push, and what your clone knows about the server
+10. [Squashing Commits](notes/10_squashing_commits.md): tidying a branch before others read it
 
-| Topic | Description | Skill Level |
-|-------|-------------|-------------|
-| [Tags](notes/06_tags.md) | Version tagging and release management | Intermediate |
-| [Stashing Files](notes/07_stashing_files.md) | Temporary change storage and retrieval | Intermediate |
-| [Viewing Repository Changes](notes/08_observing_repository.md) | History analysis and change inspection | Intermediate |
-| [Working with Remotes](notes/09_synchronization.md) | Remote repository synchronization | Intermediate |
-| [Squashing Commits](notes/10_squashing_commits.md) | Commit history optimization | Advanced |
+**Teams and servers**
 
-### Specialized Topics
+11. [Archiving a Repository](notes/11_archive.md): one version, or everything, in one file
+12. [Hosting a Git Server](notes/12_git_server.md): a folder, SSH and a few hooks
+14. [Branching Strategies](notes/14_branching_strategies.md): GitHub flow, trunk-based development, release branches and Git flow
+15. [Monorepo or Many Repositories](notes/15_mono_and_multi_repo.md): what has to change together, and who may see it
 
-| Topic | Description | Skill Level |
-|-------|-------------|-------------|
-| [Archiving a Repository](notes/11_archive.md) | Repository backup and archival strategies | Advanced |
-| [Hosting a Git Server](notes/12_git_server.md) | Self-hosted Git infrastructure | Advanced |
-| [Common Points of Confusion](notes/13_points_of_confusion.md) | Troubleshooting and misconceptions | All Levels |
-| [Branching Strategies](notes/14_branching_strategies.md) | Team workflow methodologies | Advanced |
-| [Monorepo vs. Multirepo](notes/15_mono_and_multi_repo.md) | Repository architecture decisions | Advanced |
-| [Dangerous Commands](notes/16_dangerous_commands.md) | High-risk operations and safeguards | Advanced |
-| [Git Internals](notes/17_git_internals.md) | Object model and internal storage | Advanced |
+**Looking deeper**
 
-## 📝 Quizzes
+13. [Points of Confusion](notes/13_points_of_confusion.md): seven common beliefs, each tested by a small experiment
+16. [Dangerous Commands](notes/16_dangerous_commands.md): what can be recovered, and for how long
+17. [Git Internals](notes/17_git_internals.md): making a commit by hand, without `git commit`
 
-Multiple-choice quizzes with explanations, built from these notes. You can take them interactively on [adamdjellouli.com](https://adamdjellouli.com/tools/quiz_app/?category=git).
+## Quizzes
 
-| Quiz | Covers |
-|------|--------|
-| [Git Basics](quizzes/git_basics.md) | The three areas, init and clone, config scopes, `.gitignore`, staging, committing, diffs and basic undo |
-| [Branches, HEAD, Tags and Stash](quizzes/git_branches_head_tags_and_stash.md) | Branching, merging, conflicts, rebase, detached HEAD, revision syntax, tags and the stash |
-| [History, Remotes and Recovery](quizzes/git_history_remotes_and_recovery.md) | log, blame and bisect, fetch, pull and push, force-with-lease, squashing, archives, reset and the reflog |
-| [Workflows, Servers and Internals](quizzes/git_workflows_and_internals.md) | Bare repositories and hooks, branching strategies, monorepos and submodules, objects, refs and packfiles |
+Every note ends with a few questions. There are also four longer multiple-choice quizzes with explanations. You can take them [on the website](https://adamdjellouli.com/tools/quiz_app/?category=git) or read them here.
 
-## 🚀 Getting Started
+| Quiz | Notes |
+| --- | --- |
+| [Git Basics](quizzes/git_basics.md) | 1, 2, 3, 8, 13 |
+| [Branches, HEAD, Tags and Stash](quizzes/git_branches_head_tags_and_stash.md) | 4 to 7 |
+| [History, Remotes and Recovery](quizzes/git_history_remotes_and_recovery.md) | 8 to 11, 16 |
+| [Workflows, Servers and Internals](quizzes/git_workflows_and_internals.md) | 12, 14, 15, 17 |
 
-### Prerequisites
-- Git installed on your system ([Download Git](https://git-scm.com/downloads))
-- Basic command-line familiarity
-- Text editor or IDE of choice
+## Running the Examples
 
-### Quick Navigation
-1. **New to Git?** Start with [Introduction to Version Control](notes/01_introduction_to_version_control.md)
-2. **Need specific commands?** Use the search function or browse by topic
-3. **Working on a team?** Review [Branching Strategies](notes/14_branching_strategies.md)
-4. **Troubleshooting?** Check [Common Points of Confusion](notes/13_points_of_confusion.md)
+```bash
+python tools/run_examples.py          # run every command in the notes, about ten seconds
+python tools/run_examples.py 05       # only note 5
+python tools/check_notes.py           # follow the links between the notes
+```
 
-### Quick Reference by Task
+You need Git, Bash and Python 3, and nothing else. The commands run in a temporary folder and do not touch your repositories or settings. Names and dates are fixed, so you get the same commit hashes as in the notes. They were written with Git 2.43; other versions word some messages differently.
 
-| Task | Where to Look |
-|------|---------------|
-| Getting started with Git | [01 Introduction](notes/01_introduction_to_version_control.md) → [02 Create Repository](notes/02_create_repository.md) → [03 Making Changes](notes/03_making_changes.md) |
-| Working on a team | [09 Synchronization](notes/09_synchronization.md) → [14 Branching Strategies](notes/14_branching_strategies.md) |
-| Made a mistake? | [03 Undoing Commits](notes/03_making_changes.md) → [16 Dangerous Commands](notes/16_dangerous_commands.md) |
-| Understanding Git deeply | [17 Git Internals](notes/17_git_internals.md) → [05 HEAD](notes/05_head.md) |
-| Preparing a release | [06 Tags](notes/06_tags.md) → [10 Squashing Commits](notes/10_squashing_commits.md) → [11 Archive](notes/11_archive.md) |
-| Setting up infrastructure | [12 Git Server](notes/12_git_server.md) → [15 Mono vs Multi Repo](notes/15_mono_and_multi_repo.md) |
+The figures are drawn by the scripts in [`notes/resources/`](notes/resources/), which need Matplotlib. Commands that cannot run in a test, such as those that need a server on the internet, are shown without output.
 
-## 🛠️ Best Practices
+## Further Reading
 
-This repository emphasizes:
-- **Industry-standard workflows** and conventions
-- **Practical examples** with real-world applications
-- **Security considerations** for Git operations
-- **Performance optimization** techniques
-- **Team collaboration** strategies
-
-## 📚 External Resources
-
-### Essential Reading
-- [Pro Git Book](https://git-scm.com/book/en/v2) - Comprehensive official documentation
-- [Git Magic](http://www-cs-students.stanford.edu/~blynn/gitmagic/ch01.html) - Advanced Git techniques
-
-### Interactive Learning
-- [Interactive Git Branching Tool](https://learngitbranching.js.org) - Visual learning platform
-- [Oh Shit, Git!?!](https://ohshitgit.com/) - Emergency Git situations
-
-### Technical Deep Dives
-- [Anatomy of a Git Commit](https://blog.thoughtram.io/git/2014/11/18/the-anatomy-of-a-git-commit.html)
-- [Git for Computer Scientists](https://eagain.net/articles/git-for-computer-scientists/)
+- [Pro Git](https://git-scm.com/book/en/v2), the free book by Scott Chacon and Ben Straub
+- [Learn Git Branching](https://learngitbranching.js.org), interactive exercises with commit graphs
+- [Git for Computer Scientists](https://eagain.net/articles/git-for-computer-scientists/), the data model in a few pages
+- [Git Magic](http://www-cs-students.stanford.edu/~blynn/gitmagic/ch01.html), by Ben Lynn
+- [The Anatomy of a Git Commit](https://blog.thoughtram.io/git/2014/11/18/the-anatomy-of-a-git-commit.html), how a hash is computed
+- [Oh Shit, Git!?!](https://ohshitgit.com/), first aid
 - [Explain Git in Simple Words](https://xosh.org/explain-git-in-simple-words/)
 
-## 🤝 Contributing
+## Contributing
 
-We welcome contributions from the community! Please review our contribution guidelines before submitting.
+Corrections are welcome, as an [issue](https://github.com/djeada/Git-Notes/issues) or a pull request. If you change a command in a note, `python tools/run_examples.py --write <note>` fills in its new output.
 
-### How to Contribute
+## License
 
-1. **Fork** the repository to your GitHub account
-2. **Clone** your fork locally:
-   ```bash
-   git clone https://github.com/<your-username>/Git-Notes.git
-   cd Git-Notes
-   ```
-3. **Create** a feature branch:
-   ```bash
-   git checkout -b feature/improve-documentation
-   ```
-4. **Make** your changes with clear, descriptive commits:
-   ```bash
-   git add .
-   git commit -m "docs: enhance branching strategies section with examples"
-   ```
-5. **Push** to your fork:
-   ```bash
-   git push origin feature/improve-documentation
-   ```
-6. **Submit** a Pull Request with detailed description
-
-### Contribution Guidelines
-- Follow existing documentation structure and formatting
-- Include practical examples where applicable
-- Ensure content accuracy and clarity
-- Add appropriate cross-references
-- Update table of contents if adding new sections
-
-## 📄 License
-
-This project is licensed under the [MIT License](LICENSE) - see the LICENSE file for full details.
-
-### License Summary
-- ✅ Commercial use permitted
-- ✅ Modification and distribution allowed
-- ✅ Private use encouraged
-- ❗ Include license and copyright notice
-
-## 💬 Support
-
-### Getting Help
-- **Issues**: Report bugs or request features via [GitHub Issues](https://github.com/djeada/Git-Notes/issues)
-- **Discussions**: Join community conversations in [GitHub Discussions](https://github.com/djeada/Git-Notes/discussions)
-- **Documentation**: Browse existing topics or search the repository
-
-<div align="center">
-  <p><strong>⭐ If this repository helped you, please consider giving it a star!</strong></p>
-  <p>Made with ❤️ for the developer community</p>
-</div>
+[MIT](LICENSE)

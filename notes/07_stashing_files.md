@@ -1,218 +1,328 @@
-## What is stashing?
+## Stashing Files
 
-In Git terminology, "stashing" refers to temporarily saving changes that are not ready to be committed. This allows you to switch branches or make other changes without losing your work.
+You are writing the summer issue of a newsletter, and four files are in the middle of a change. Then somebody calls: the published spring issue says "Mai" instead of "May". The published text is on another branch, and Git will not let you go there.
 
-For example, suppose you are working on a feature in a branch called feature, and you need to switch to the master branch to fix a bug. However, you don't want to commit the changes you've made in the feature branch, because they are not ready to be merged into the master branch yet. In this case, you can use stashing to save your changes and switch branches without losing your work.
-
-```
-Before Stashing
-----------------
-... -> [C3] -> [C4] (HEAD)
-          \
-           [WIP]
-
-
-After git stash
----------------
-... -> [C3] -> [C4] (HEAD)
-
-
-After git stash pop/apply
--------------------------
-... -> [C3] -> [C4] (HEAD)
-          \
-           [WIP]
+```console
+$ git status --short --ignored
+ M events.txt
+M  letter.txt
+?? captions.txt
+!! preview.html
+$ git switch main
+error: Your local changes to the following files would be overwritten by checkout:
+	letter.txt
+Please commit your changes or stash them before you switch branches.
+Aborting
 ```
 
-- `[C3]` and `[C4]`: These are past commits, with `[C4]` being the most recent commit.
-- `(HEAD)`: This is the current pointer, indicating where you are in the commit tree.
-- `[WIP]`: This represents your current working directory with changes that haven't been committed.
-    
-## Stashing changes
+What you have is not worth a commit yet, and you do not want to lose it either. `git stash` puts it aside: it saves your changes, and brings the files back to the state of the last commit.
 
-To stash your changes, use the git stash command. This will save your changes to a temporary storage area and revert your working directory to the most recent commit.
-
-For example:
-
-```bash
-$ git stash
-Saved working directory and index state WIP on feature: abcdefg Add new feature
+```console
+$ git stash push -m "summer: greeting and dates"
+Saved working directory and index state On summer: summer: greeting and dates
+$ git status --short --ignored
+?? captions.txt
+!! preview.html
 ```
 
-This will save your changes and leave your working directory clean, allowing you to switch branches or make other changes without losing your work.
+The changes to `letter.txt` and `events.txt` are out of the way. (The new file `captions.txt` is still there. We come to that.) Now the correction:
 
-## Stashing with a message
-
-You can also provide a message when stashing your changes, which can be helpful for keeping track of what you were working on. To do this, use the `git stash push -m` command followed by the message. For example:
-
-```bash
-$ git stash push -m "Work in progress on new feature"
-Saved working directory and index state On feature: Work in progress on new feature
-```
-
-Note: The older `git stash save "message"` syntax still works but has been deprecated since Git 2.16 in favour of `git stash push -m "message"`.
-
-## Viewing Stashed Changes
-
-Stashing in Git allows you to save your uncommitted changes temporarily without committing them to your repository. This is useful when you need to switch branches or work on something else without losing your current progress. To manage and view your stashed changes, Git provides several commands.
-
-### Listing All Stashes
-
-To see a list of all the stashed changes in your repository, you can use the `git stash list` command. This command will display a list of all the stashes that you have created in your repository. Each stash entry will include an index, a description of the changes, and a message if one was provided. For example:
-
-```bash
-$ git stash list
-stash@{0}: On feature: Work in progress on new feature
-stash@{1}: WIP on bugfix: 1234567 Temporary stash before bugfix
-stash@{2}: WIP on refactor: 89abcde Started refactoring codebase
-```
-
-In the output above:
-
-- `stash@{0}`, `stash@{1}`, `stash@{2}` are references to specific stashes.
-- The description after the reference provides context about the stashed changes.
-
-### Viewing Details of a Specific Stash
-
-If you want to view the details of a specific stash, you can use the `git stash show` command followed by the stash reference. This command will show a summary of the changes included in the stash. For example:
-
-```bash
-$ git stash show stash@{0}
-```
-
-This will provide an overview of the files that were modified, added, or deleted in the stashed changes. To get a more detailed view, you can use the `-p` option, which will show the actual diff of the changes:
-
-```bash
-$ git stash show -p stash@{0}
-```
-
-This detailed view includes the exact changes made to each file, similar to the output of `git diff`. This can be particularly useful if you need to review what was stashed before deciding to apply or drop the stash.
-
-### Displaying Stash Statistics
-
-Additionally, you can use the `--stat` option with `git stash show` to see a concise summary of changes including the number of insertions and deletions:
-
-```bash
-$ git stash show --stat stash@{0}
-```
-
-This provides a quick overview of the scope of the changes without showing the full diff.
-
-## Applying ("Unstashing") Stashed Changes
-
-Once you have reviewed your stashed changes, you may want to apply them back to your working directory. This process is often referred to as "unstashing." Git provides several commands to apply stashed changes in different ways.
-
-### Applying a Stash
-
-To apply the changes from a specific stash, you use the `git stash apply` command followed by the stash reference. This command applies the stashed changes to your working directory but does not remove the stash from the stash list. For example:
-
-```bash
-$ git stash apply stash@{0}
-```
-
-After running this command, the changes from `stash@{0}` will be applied to your working directory. However, the stash itself will still be available in the stash list. This is useful if you want to apply the same stash multiple times or keep it for future reference.
-
-### Applying the Latest Stash
-
-If you want to apply the most recent stash, you can omit the stash reference:
-
-```bash
-$ git stash apply
-```
-
-This command will apply the changes from the most recent stash (i.e., `stash@{0}`).
-
-### Resolving Conflicts
-
-When applying a stash, you may encounter conflicts if the changes in the stash conflict with changes committed since the stash was made (if uncommitted local changes touch the same files, Git refuses to apply the stash instead). Git will notify you of any conflicts, and you will need to resolve them manually, similar to resolving merge conflicts. Once resolved, you can continue working with the applied changes.
-
-### Removing a Stash After Applying
-
-If you want to apply a stash and remove it from the stash list in one step, you can use the `git stash pop` command. This command applies the stash and then deletes it from the stash list (if applying it causes conflicts, the stash is kept):
-
-```bash
-$ git stash pop stash@{0}
-```
-
-This is useful when you are sure you no longer need the stash after applying it. The stash is applied to your working directory, and `stash@{0}` is removed from the list.
-
-### Applying Stashes with Index Changes
-
-By default, `git stash apply` restores changes to the working directory only, so previously staged modifications come back unstaged (newly added files stay added). If your stash includes changes to the index (staged files), you can include those changes by using the `--index` option:
-
-```bash
-$ git stash apply --index stash@{0}
-```
-
-This ensures that both the working directory changes and the index changes are applied, making your working directory and index exactly as they were when the stash was created.
-
-## Dropping stashed changes
-
-If you no longer need a stash, you can drop it using the git stash drop command followed by the stash reference. For example:
-
-```bash
-git stash drop stash@{0}
-```
-
-This will remove the stash from the stash list.
-
-## Clearing the stash list
-
-To remove all stashes from the stash list, use the git stash clear command. For example:
-
-```bash
-git stash clear
-```
-
-This will permanently remove all stashes from the stash list and cannot be undone.
-
-## Creating a Branch from a Stash
-
-If you stashed some work and later decide it deserves its own branch, you can create one directly from a stash. This applies the stash to a new branch based on the commit where the stash was originally created:
-
-```bash
-$ git stash branch new-feature-branch stash@{0}
-Switched to a new branch 'new-feature-branch'
-On branch new-feature-branch
+```console
+$ git switch -q main
+$ sed -i 's/Mai/May/' letter.txt
+$ git commit -qam "Fix typo"
+$ git switch -q summer
+$ git stash pop
+On branch summer
 Changes not staged for commit:
   (use "git add <file>..." to update what will be committed)
-modified:   app.js
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   events.txt
+	modified:   letter.txt
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	captions.txt
+
+no changes added to commit (use "git add" and/or "git commit -a")
+Dropped refs/stash@{0} (25399767d913f7e3498a31a1b822085ca08d7ef2)
 ```
 
-This is especially useful when applying a stash to the current branch would cause conflicts—the new branch starts from a clean state.
+`git stash pop` brought the changes back and removed the stash. Without a message, `git stash` alone does the same as `git stash push`. You will also find `git stash save "message"`, the old form, which still works but is deprecated.
 
-## Stashing Selectively with `--patch`
+### Staged and unstaged
 
-Sometimes you only want to stash *part* of your changes. The `--patch` (or `-p`) flag lets you interactively choose which hunks to stash:
+Compare the status before and after. `letter.txt` was staged, and now it is not. By default the content comes back, but not the division between staged and unstaged. (Only files that are new to Git stay added.) If you had carefully staged one half of your work, that is annoying. `--index` restores it as well:
 
-```bash
-$ git stash push --patch
-diff --git a/app.js b/app.js
+```console
+$ git add letter.txt
+$ git stash -q
+$ git stash pop -q --index
+$ git status --short
+ M events.txt
+M  letter.txt
+?? captions.txt
+```
+
+### What is left behind
+
+`git stash` takes the files that Git knows. `captions.txt` is untracked, so it stayed in the directory, and we carried it to `main` without noticing. There it could have got into the wrong commit. `-u` (`--include-untracked`) takes the untracked files too:
+
+```console
+$ git stash push -u -m "summer: all"
+Saved working directory and index state On summer: summer: all
+$ git status --short --ignored
+!! preview.html
+```
+
+Now only the ignored `preview.html` is left, and it should be. `-a` (`--all`) would take the ignored files as well, which can mean gigabytes of build output and your local passwords file. You will rarely want it.
+
+![Table of the options of git stash push: which of staged, unstaged, untracked and ignored files each one takes away](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/stash_what_is_taken.svg)
+
+The table was made by running each command on these four files. The last three rows are for taking only a part. `git stash push -- events.txt` takes the named files. `--staged` (since Git 2.35) takes what is staged. `--keep-index` leaves in place what is staged, so that you can test exactly what you are about to commit. (With the first and the last of these, a copy of the staged changes goes into the stash as well, although they stay in place.) And `git stash push -p` shows you every change and asks. You answer `y` or `n`, `s` splits a change into smaller ones, and `q` ends the questions.
+
+### A stash is a commit
+
+Where are the changes now? In a commit, like everything else in Git. It only does not belong to any branch.
+
+```console
+$ git log --oneline --graph stash@{0}
+*-.   5a61c74 On summer: summer: all
+|\ \
+| | * 652faef untracked files on summer: 9e1cb86 Start summer issue
+| * c8dd097 index on summer: 9e1cb86 Start summer issue
+|/
+* 9e1cb86 Start summer issue
+* fc5e367 Spring issue
+```
+
+![The stash commit W with its parents: the last commit, a commit of the index, and a commit of the untracked files](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/stash_is_a_commit.svg)
+
+The stash is the commit at the top, and it holds your files as they were. Its first parent is the commit you were on. The second holds what was staged, which is how `--index` can restore it. With `-u` there is a third, which holds the untracked files.
+
+This explains most of what a stash can do. You can look at it with the usual commands, for example `git show stash@{0}:events.txt` or `git diff main stash@{0}`. It does not depend on the branch where you made it. And because it remembers its first parent, Git can apply it elsewhere by a three-way merge, as described in [Working with Branches](https://github.com/djeada/Git-Notes/blob/main/notes/04_working_with_branches.md).
+
+### Several stashes
+
+There is one list for the whole repository, and the newest entry is always number 0.
+
+```console
+$ echo "15 August: closed" >> events.txt
+$ git stash
+Saved working directory and index state WIP on summer: 9e1cb86 Start summer issue
+$ git stash list
+stash@{0}: WIP on summer: 9e1cb86 Start summer issue
+stash@{1}: On summer: summer: all
+```
+
+The first has the text we gave it. The second only says on which commit it was made, and in three weeks that will tell you nothing. So give a message. The numbers are no names either: with every new stash, the others move down by one.
+
+`git stash show` prints what a stash changes. With `-p` it prints the full diff.
+
+```console
+$ git stash show stash@{1}
+ events.txt | 1 +
+ letter.txt | 2 +-
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+$ git stash show -p stash@{0}
+diff --git a/events.txt b/events.txt
+index 011dc6d..84707c6 100644
+--- a/events.txt
++++ b/events.txt
+@@ -1 +1,2 @@
+ 1 June: boat trip
++15 August: closed
+```
+
+The new file is missing from the first answer. `git stash show -u` includes it (since Git 2.32).
+
+`git stash drop stash@{0}` removes one entry, and `git stash clear` all of them. `git stash apply` is like `pop`, but it keeps the entry, so you can apply the same changes in several places.
+
+```console
+$ git stash drop stash@{0}
+Dropped stash@{0} (bd2511af1a878c330f840bbc14c8f7ff591f6523)
+$ git stash apply
+On branch summer
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   events.txt
+	modified:   letter.txt
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	captions.txt
+
+no changes added to commit (use "git add" and/or "git commit -a")
+$ git stash list
+stash@{0}: On summer: summer: all
+```
+
+### When it does not fit
+
+If you have uncommitted changes in a file that the stash wants to change too, Git does not even begin. Our changes from the last step are still in the directory, so we can try:
+
+```console
+$ git stash apply
+error: Your local changes to the following files would be overwritten by merge:
+	events.txt
+	letter.txt
+Please commit your changes or stash them before you merge.
+Aborting
 ...
-Stash this hunk [y,n,q,a,d,/,s,e,?]?
 ```
 
-- `y` – stash this hunk
-- `n` – skip this hunk
-- `s` – split into smaller hunks
-- `q` – quit (stash what you selected so far)
+Nothing is overwritten, and the stash is safe. Commit your changes or stash them, then try again.
 
-This is useful when you have mixed changes in a file and only need to set some aside.
+It is different if the *committed* files have moved on since. Then there is a real merge, and it can conflict:
 
-## Stashing Untracked and Ignored Files
+```console
+$ git restore letter.txt events.txt
+$ rm captions.txt
+$ echo "4 July: concert" >> events.txt
+$ git commit -qam "Add concert"
+$ git stash pop
+Auto-merging events.txt
+CONFLICT (content): Merge conflict in events.txt
+On branch summer
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	modified:   letter.txt
 
-By default, `git stash` only saves tracked files. To include untracked files:
+Unmerged paths:
+  (use "git restore --staged <file>..." to unstage)
+  (use "git add <file>..." to mark resolution)
+	both modified:   events.txt
 
-```bash
-git stash push --include-untracked
-# or shorter:
-git stash push -u
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	captions.txt
+
+The stash entry is kept in case you need it again.
+$ cat events.txt
+1 June: boat trip
+<<<<<<< Updated upstream
+4 July: concert
+=======
+9 July: night walk
+>>>>>>> Stashed changes
 ```
 
-To also include ignored files (rarely needed):
+"Updated upstream" is the branch as it is now. "Stashed changes" is yours. After a conflict `pop` does *not* remove the stash, and says so in the last line. You resolve the conflict, and then you have to drop the entry yourself.
 
-```bash
-git stash push --all
-# or shorter:
-git stash push -a
+If the two have moved far apart, there is a way without conflicts. `git stash branch` goes back to the commit where you made the stash, begins a new branch there, applies the stash and drops it. It always fits, because nothing has changed at that place, and even the staged part is staged again. The conflict is only postponed until you merge the branch, but there you can solve it in peace and with a history.
+
+```console
+$ git reset -q --hard
+$ rm -f captions.txt
+$ git stash branch night-walk
+Switched to a new branch 'night-walk'
+On branch night-walk
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	modified:   letter.txt
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   events.txt
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	captions.txt
+
+Dropped refs/stash@{0} (5a61c74323a43807b293879dd6e623a4c64e7c31)
 ```
+
+### Lost stashes
+
+You dropped the wrong one. When Git drops a stash, it prints a hash, and that is enough:
+
+```console
+$ git stash -q -u
+$ git stash drop
+Dropped refs/stash@{0} (fe5332106444325453bacf295614ac031587043d)
+$ git stash apply -q fe53321
+$ git status --short
+ M events.txt
+ M letter.txt
+?? captions.txt
+```
+
+A dropped stash is a commit without a name. It stays in the repository until Git cleans up, by default not before two weeks have passed. If the hash has scrolled away, or after `git stash clear`, search for commits that nothing leads to:
+
+```console
+$ git fsck --unreachable --no-progress | awk '$2 == "commit" {print $3}' |
+> xargs git log --no-walk --merges --oneline
+fe53321 WIP on night-walk: 9e1cb86 Start summer issue
+bd2511a WIP on summer: 9e1cb86 Start summer issue
+5a61c74 On summer: summer: all
+28c79a7 WIP on summer: 9e1cb86 Start summer issue
+2539976 On summer: summer: greeting and dates
+```
+
+A stash has two or three parents, so `--merges` keeps the stashes themselves and hides their parts. We have dropped or popped five in this note, and all five are still there. [Dangerous Commands](https://github.com/djeada/Git-Notes/blob/main/notes/16_dangerous_commands.md) has more on such rescues.
+
+### When not to stash
+
+A stash is good for minutes or hours. For longer it is a bad place. It has no branch that reminds you of it, `git push` does not send it, and so it exists only on this one disk. Lists of twenty stashes from last year are common, and nobody dares to delete them.
+
+If the work will rest until tomorrow, make a commit on its own branch. It may be called "WIP", and the tests may fail, since nobody but you uses the branch. You can push it as a backup. When you go on, `git commit --amend` or `git reset --soft HEAD~1` turns it back into work in progress.
+
+If you want to see both states at once, or a long test is still running in your directory, use a second working directory for the same repository:
+
+```console
+$ git worktree add ../news-main main
+Preparing worktree (checking out 'main')
+HEAD is now at 5b5764f Fix typo
+$ cat ../news-main/letter.txt
+Dear members,
+
+the hut opens in May.
+$ git worktree list
+/home/ada/news       9e1cb86 [night-walk]
+/home/ada/news-main  5b5764f [main]
+$ git worktree remove ../news-main
+```
+
+Your unfinished files stay untouched where they are, and there is nothing to put aside. All working directories share one store of commits, so this is much cheaper than a second clone, and a commit made in one is at once visible in the other. A branch can be checked out in only one of them at a time.
+
+And often you need none of this. If the files you changed are the same on both branches, `git switch` just takes your changes along.
+
+### Questions
+
+**1.** You start editing on `main` and notice that you should have been on a new branch. Do you need a stash?
+
+<details>
+<summary>Answer</summary>
+
+No. `git switch -c my-feature` makes a branch at the same commit, so no file differs and all your changes stay in place. You need a stash (`git stash`, `git switch my-feature`, `git stash pop`) if the branch exists already and has other versions of the files.
+
+</details>
+
+**2.** You run `git stash`, and your program still does not start in its clean state, because it finds a new configuration file. What happened?
+
+<details>
+<summary>Answer</summary>
+
+The file is untracked, so `git stash` left it there. `git stash -u` takes it too. If it is in `.gitignore`, even that leaves it, and you have to move it yourself or use `-a`.
+
+</details>
+
+**3.** `git stash pop` ended with a conflict. You resolved it and committed. A week later you run `git stash pop` for another stash and get the old changes again. Why?
+
+<details>
+<summary>Answer</summary>
+
+After a conflict `pop` keeps the entry. You had to run `git stash drop` after resolving. `git stash list` before a `pop` shows what you are going to get.
+
+</details>
+
+**4.** Why can `git stash branch` never conflict, although `git stash pop` on the same stash does?
+
+<details>
+<summary>Answer</summary>
+
+A stash is applied as a merge whose base is the commit it was made on. `git stash branch` checks out exactly this commit. One side of the merge has then changed nothing, and there is nothing to disagree about.
+
+</details>

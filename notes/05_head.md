@@ -1,247 +1,282 @@
 ## Understanding HEAD
 
-`HEAD` is Git’s pointer to the snapshot you’re currently working on—the **bookmark of your checkout**. Most of the time, `HEAD` points to the tip of a branch (like `master` or `main`). When you commit, `HEAD` (and that branch) advance to the new commit.
+Git keeps every commit you have made. When you run `git commit`, how does it know which of them comes before the new one? When you run `git status`, how does it know which branch you are on? Both answers are in one small file.
 
-* Under the hood, `HEAD` is a tiny text file: `.git/HEAD`. Running `cat .git/HEAD` might show `ref: refs/heads/master`, meaning `HEAD` points to the branch named `master`. If it shows a raw commit hash instead, `HEAD` is detached (explained below).
-* Switching branches (via `git switch` or `git checkout`) moves `HEAD` to point at the target branch. Knowing where `HEAD` points makes branching, merging, and navigating history far more predictable.
-
-### HEAD Notation Shortcuts
-
-Git provides shorthand for referencing commits relative to `HEAD`:
-
-| Notation | Meaning | Example Use |
-|----------|---------|-------------|
-| `HEAD` | Current commit | `git show HEAD` |
-| `HEAD~1` | Parent of current commit | `git diff HEAD~1 HEAD` |
-| `HEAD~N` | N commits back | `git reset HEAD~3` |
-| `HEAD^` | First parent (same as `~1`) | `git show HEAD^` |
-| `HEAD^2` | Second parent (for merge commits) | `git show HEAD^2` |
-| `HEAD@{N}` | Nth previous position in reflog | `git show HEAD@{1}` |
-
-```bash
-# View commit 3 generations back
-git show HEAD~3
-
-# Compare current commit with its parent
-git diff HEAD~1 HEAD
-
-# Reset last 2 commits but keep changes staged
-git reset --soft HEAD~2
+```console
+$ cat .git/HEAD
+ref: refs/heads/main
 ```
 
-```
-Time →                                                     (commits left→right)
+That is all. `HEAD` says where you are. Normally it holds the name of a branch, and the branch holds the hash of a commit:
 
-                 ┌───────────── Merge ──────────────┐
-main        ──●──┼──●───────────●───────────●───────●────────▶
-               A1    A2         M1          A3     A4     (branch tip: main)
-                 \               ^                   \
-                  \              │                    \
-feature/login      ●───●───●─────┘                     ●─────●──▶
-                  F1   F2  F3                          M2    F4   (HEAD -> feature/login)
-
-hotfix/urgent           ●────●─────────────────────────┘
-                       H1   H2
-
-Tags/Remotes:
-  (origin/main) at A3     (v1.2) tag at M1
-
-Legend:
-  ●   = commit node
-  A*, F*, H* = commit short IDs (on main, feature/login, hotfix/urgent)
-  M*  = merge commits
-  HEAD -> <branch> means your working tree points to that branch’s tip
+```console
+$ cat .git/refs/heads/main
+25b0a5b9496a4d8360340c9bcff42a00cdaa6155
+$ git log --oneline --graph --all
+* 25b0a5b Add baking time
+| * c202b48 Add soup
+|/
+* 976c8ba Add yeast to bread
+* 2bae5ab Add bread
 ```
 
-* `HEAD -> feature/login` (on the **feature/login** row) tells you your current checkout is at **F4**. New commits will extend **feature/login**.
-* If you `git switch main` (or `git checkout main`), `HEAD` moves to **A4**, and the indicator becomes `HEAD -> main`.
+So there are two steps from `HEAD` to a commit, and most of what follows comes from this. `HEAD` points to `main`, and `main` points to `25b0a5b`. The log shows the same as `HEAD -> main`.
+
+(The examples use a repository with a few recipes. All output is real. The hashes in your own repositories will differ.)
+
+### What a commit moves
+
+A new commit takes the commit under `HEAD` as its parent. Then Git writes the new hash into the *branch* that `HEAD` names. `HEAD` itself does not change.
+
+```console
+$ echo "rest 10 min" >> bread.txt
+$ git commit -am "Add resting time"
+[main ecdad0b] Add resting time
+ 1 file changed, 1 insertion(+)
+$ cat .git/HEAD
+ref: refs/heads/main
+$ git rev-parse --short HEAD
+ecdad0b
+```
+
+`git switch` does the opposite. It leaves all branches alone and rewrites `HEAD`:
+
+```console
+$ git switch soup
+Switched to branch 'soup'
+$ cat .git/HEAD
+ref: refs/heads/soup
+$ ls
+bread.txt
+soup.txt
+```
+
+The files changed as well: `soup.txt` exists only on this branch. `HEAD` decides what Git puts into your working directory.
+
+In the pictures of these notes a circle is a commit, and an arrow points from a commit to its parent.
+
+![Three graphs: before, after a commit the branch has moved, after a switch only HEAD has moved](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/head_commit_and_switch.svg)
+
+`git reset` moves the branch, as a commit does, but to any commit you name. This is why `git reset` can lose work and `git switch` hardly can. [Dangerous Commands](https://github.com/djeada/Git-Notes/blob/main/notes/16_dangerous_commands.md) has the details.
+
+### Naming commits relative to HEAD
+
+You rarely have to type a hash. `HEAD~1` is the parent of the current commit, `HEAD~2` the parent of that one, and so on. We go back to `main` and look:
+
+```console
+$ git switch -q main
+$ git log --oneline
+ecdad0b Add resting time
+25b0a5b Add baking time
+976c8ba Add yeast to bread
+2bae5ab Add bread
+$ git log -1 --format=%s HEAD~2
+Add yeast to bread
+```
+
+A merge commit has two parents, and the second notation chooses between them. `HEAD^1` is the branch you were on when you merged, and `HEAD^2` is the branch you merged in.
+
+```console
+$ git merge -q -m "Merge soup" soup
+$ git log -1 --format=%s HEAD^1
+Add resting time
+$ git log -1 --format=%s HEAD^2
+Add soup
+$ git log -1 --format=%s HEAD~2
+Add baking time
+```
+
+In short, `~` goes back along the first parent, and its number says how far. `^` stays one step back, and its number says to which parent. For an ordinary commit `HEAD~1`, `HEAD^` and `HEAD~` mean the same.
+
+![The merge commit M with its two parents, and the names of all commits relative to HEAD](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/head_relative_names.svg)
+
+| Name | Commit |
+| --- | --- |
+| `HEAD`, `@` | where you are |
+| `HEAD~3` | three steps back along first parents |
+| `HEAD^2` | second parent of a merge |
+| `HEAD^2~1` | one step back from there |
+| `HEAD@{1}` | where `HEAD` was before its last move |
+
+The last one is different from the others. It follows your own movements and not the history of the project. We need it below.
+
+These names work wherever Git expects a commit, for example `git diff HEAD~2` or `git show HEAD^2`. In some shells `^` has a special meaning. If Git complains, put the name in quotes.
 
 ### Detached HEAD
 
-A **detached HEAD** is when `HEAD` points **directly to a commit** instead of to a branch tip—usually after checking out a specific commit hash or a tag.
+What if you want to see the project as it was two commits ago? There is no branch at that commit. Git can still go there, by writing the hash itself into `HEAD`:
 
-* In a detached state, any new commits aren’t on a named branch. They’re easy to lose if you move `HEAD` elsewhere because nothing points to them.
-* If you commit while detached and want to keep that work, attach it to a branch: create one at that commit (`git switch -c my-work`) or merge/cherry-pick it into an existing branch.
-
-#### Recovering Lost Commits with Reflog
-
-If you accidentally switch away from a detached HEAD without saving your work, `git reflog` is your safety net. It records every position `HEAD` has been in:
-
-```bash
-git reflog
-# output example:
-# a1b2c3d HEAD@{0}: checkout: moving from e4f5a6b... to main
-# e4f5a6b HEAD@{1}: commit: Important work I did while detached
-# c7d8e9f HEAD@{2}: checkout: moving from main to c7d8e9f
-
-# Create a branch to save the lost commit
-git branch recovery-branch e4f5a6b
-git switch recovery-branch
+```console
+$ git switch --detach HEAD~2
+HEAD is now at 25b0a5b Add baking time
+$ cat .git/HEAD
+25b0a5b9496a4d8360340c9bcff42a00cdaa6155
+$ git status
+HEAD detached at 25b0a5b
+nothing to commit, working tree clean
 ```
 
-⚠️ **Important:** Reflog entries expire after ~90 days by default. Don’t rely on reflog as a long-term backup—always create a branch for work you want to keep.
+This is a *detached HEAD*. It sounds like damage, but it is a normal state. Only one of the two steps is missing: `HEAD` points straight to a commit, with no branch in between. `git checkout <hash>` and `git checkout <tag>` lead to the same state, and so do `git bisect` and a stop during a rebase.
 
-This is what it looks like when you check out a specific commit:
+Looking around, building and testing are all harmless. When you are done, `git switch main` or `git switch -` takes you back.
 
-```
-main        ──●──●──●──●──●──▶
-               A1  A2  A3  A4
+Plain `git switch` refuses to detach by accident:
 
-(HEAD) ----------------^
-                     (checked out at commit A3, no branch name)
-```
-
-Here `HEAD` points to **A3** itself, not a branch. New commits would form an orphaned line unless you first make a branch, e.g. `git switch -c temp-work`.
-
-### What Happens When You Commit on a Detached HEAD
-
-If you commit (F) while `HEAD` is detached at commit C, history forks:
-
-```
-A <-- B <-- C (HEAD) <-- F
-             \
-              D <-- E (master)
+```console
+$ git switch HEAD~1
+fatal: a branch is expected, got commit 'HEAD~1'
+hint: If you want to detach HEAD at the commit, try again with the --detach option.
 ```
 
-Commit **F** is **not** on `master`. If you switch back to `master`, there’s no branch reference to **F** unless you merge, cherry-pick, or create a branch pointing to it. If left unattached, **F** can be garbage-collected once unreachable.
+### Committing without a branch
 
-### Detaching HEAD: Switching to a Specific Commit
+Now the interesting case. We commit while `HEAD` is detached.
 
-You enter a detached HEAD state by checking out a commit hash or tag. For example:
-
-```bash
-git switch --detach b4d373a8990c2b5de30a37bf843b2f51fae2b40
+```console
+$ echo "use rye flour" >> bread.txt
+$ git commit -am "Try rye"
+[detached HEAD 3cf0c8c] Try rye
+ 1 file changed, 1 insertion(+)
+$ cat .git/HEAD
+3cf0c8c5104df26a908831dfd10c1534366d4aed
 ```
 
-(Plain `git switch <commit>` without `--detach` is refused with `fatal: a branch is expected, got commit ...`.)
+The commit is made as usual. But there is no branch that Git could move forward, so it moves `HEAD` instead. Now `HEAD` is the only name that leads to this commit. Let us walk away from it.
 
-Or equivalently:
+```console
+$ git switch main
+Warning: you are leaving 1 commit behind, not connected to
+any of your branches:
 
-```bash
-git checkout b4d373a8990c2b5de30a37bf843b2f51fae2b40
+  3cf0c8c Try rye
+
+If you want to keep it by creating a new branch, this may be a good time
+to do so with:
+
+ git branch <new-branch-name> 3cf0c8c
+
+Switched to branch 'main'
 ```
 
-`HEAD` now points to that exact commit rather than a branch tip. `git checkout` will say:
+Git warns, and even gives the command for the rescue. If you overlook the warning, the commit is not in `git log` any more, not even with `--all`:
 
-```
-Note: switching to 'b4d373a8990c2b5de30a37bf843b2f51fae2b40'.
-
-You are in 'detached HEAD' state. You can look around, make experimental
-changes and commit them, and you can discard any commits you make in this
-state without impacting any branches by switching back to a branch.
-```
-
-That’s your cue: commits made now live off to the side until you attach them to a branch (e.g., `git switch -c keep-this`).
-
-### Creating a Branch from a Detached HEAD
-
-Sometimes you realize you’ve made valuable commits while detached and want to keep them. The safe fix is to create a branch **at the commit you’re on** and then switch to it.
-
-```bash
-git branch new_branch
+```console
+$ git log --oneline --graph --all
+*   5727721 Merge soup
+|\
+| * c202b48 Add soup
+* | ecdad0b Add resting time
+* | 25b0a5b Add baking time
+|/
+* 976c8ba Add yeast to bread
+* 2bae5ab Add bread
 ```
 
-Then switch to it:
+![The commit made on a detached HEAD, first held by HEAD, then by nothing, then by a new branch](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/head_detached_commit.svg)
 
-```bash
-git switch new_branch
+### Getting the commit back
+
+The commit still exists. It only has no name. Git keeps a diary of the positions of `HEAD`, the *reflog*:
+
+```console
+$ git reflog -5
+5727721 HEAD@{0}: checkout: moving from 3cf0c8c5104df26a908831dfd10c1534366d4aed to main
+3cf0c8c HEAD@{1}: commit: Try rye
+25b0a5b HEAD@{2}: checkout: moving from main to HEAD~2
+5727721 HEAD@{3}: merge soup: Merge made by the 'ort' strategy.
+ecdad0b HEAD@{4}: checkout: moving from soup to main
 ```
 
-Now `new_branch` contains all commits you made while `HEAD` was detached, and you’re no longer detached—`HEAD` points to the branch tip again. Your work is preserved and anchored to `new_branch`.
+Line `HEAD@{1}` is what we need: the position before the last move. A branch gives the commit a name again.
 
-```
-Before:
-A <-- B <-- C (HEAD) <-- F
-
-After creating and switching to new_branch:
-A <-- B <-- C <-- F (new_branch, HEAD)
-
-F is no longer “floating”; it’s anchored to the new_branch branch.
+```console
+$ git branch rye HEAD@{1}
+$ git log --oneline -2 rye
+3cf0c8c Try rye
+25b0a5b Add baking time
 ```
 
-*Tip:* You can do this in one step with `git switch -c new_branch`. Verify where you are with `git status` or `git branch --show-current`.
+This also works days later, with the hash from the reflog. But not forever. `git gc`, which Git runs from time to time, deletes commits that nothing leads to. Reflog entries protect them for 30 days if the commit is no longer part of the branch, or of `HEAD`'s present history, and for 90 days otherwise. The reflog is also private. It is not pushed, and a fresh clone starts with an empty one.
 
-⚠️ **Critical:** If you leave a commit detached without a branch and switch away, Git will eventually garbage-collect it (typically after 30 days). Always create a branch immediately if you made important commits while detached.
+If you know beforehand that you want to keep your experiment, create the branch first:
 
-### Preventing a Detached HEAD State
-
-It’s cleaner to avoid a detached `HEAD` unless you’re only **looking**. If you intend to make changes, create a branch at that commit first so new work has a name and a home.
-
-**Example Scenario**: You want to check out an older commit to debug or reproduce behavior.
-
-I. Create a branch named `old_version` at that commit:
-
-```bash
-git branch old_version b4d373a8990c2b5de30a37bf843b2f51fae2b40
+```console
+$ git switch -c wholegrain HEAD~2
+Switched to a new branch 'wholegrain'
 ```
 
-II. Switch to `old_version`:
+If you are already detached, `git switch -c <name>` works as well. It creates the branch where you stand and attaches `HEAD` to it. No commit is lost.
 
-```bash
-git switch old_version
+### Taking over a commit without its branch
+
+Sometimes only one commit of an experiment is worth having. `git merge <hash>` brings the commit and everything before it that is missing. `git cherry-pick <hash>` copies the changes of this one commit.
+
+```console
+$ git switch -q main
+$ git cherry-pick rye
+Auto-merging bread.txt
+CONFLICT (content): Merge conflict in bread.txt
+error: could not apply 3cf0c8c... Try rye
+hint: After resolving the conflicts, mark them with
+hint: "git add/rm <pathspec>", then run
+hint: "git cherry-pick --continue".
+hint: You can instead skip this commit with "git cherry-pick --skip".
+hint: To abort and get back to the state before "git cherry-pick",
+hint: run "git cherry-pick --abort".
 ```
 
-Now, any commits you make stay on `old_version`—no work drifts unreferenced.
+A conflict, since both sides changed the end of the same file. This has nothing to do with the detached `HEAD`; the same would happen between two branches. We take both lines and go on:
 
-*Tip:* One-step variant: `git switch -c old_version b4d373a8990c2b5de30a37bf843b2f51fae2b40`.
-
-### Switching Back to a Branch from a Detached HEAD
-
-When you’re done exploring a detached commit, just jump back to a normal branch (like `master`):
-
-```bash
-git switch master
+```console
+$ sed -i '/^[<=>]\{7\}/d' bread.txt
+$ git add bread.txt
+$ git cherry-pick --continue
+[main 98472c1] Try rye
+ Date: Mon Mar 2 13:00:00 2026 +0000
+ 1 file changed, 1 insertion(+)
+$ git log --oneline -3
+98472c1 Try rye
+5727721 Merge soup
+ecdad0b Add resting time
 ```
 
-or
+The copy has a new hash, because it has a different parent.
 
-```bash
-git checkout master
-```
+### HEAD's relatives
 
-You’ll be right where `master` last pointed. If you made commits while detached and haven’t put them on a branch yet, do so **before** switching—or recover them later via `git reflog` and then create a branch to keep them.
+After some commands you will find more files of this kind in `.git`:
 
-### Merging Changes from a Detached HEAD into a Branch
+- `ORIG_HEAD` is where `HEAD` was before a merge, a rebase or a reset. `git reset --hard ORIG_HEAD` undoes the last of them, together with all uncommitted changes.
+- `FETCH_HEAD` is what the last `git fetch` brought.
+- `MERGE_HEAD` and `CHERRY_PICK_HEAD` exist while a merge or a cherry-pick waits for you to resolve a conflict.
 
-You’ve made useful commits while detached and want them on `master`. The trick is to merge **the commit that contains your work** (usually the latest one on that detached line) into `master`.
+A remote has a `HEAD` too. It names the default branch, and `git clone` checks out that branch.
 
-I. Switch to `master` (the branch you want to bring changes into):
+### Questions
 
-```bash
-git switch master
-```
+**1.** `HEAD` contains `ref: refs/heads/main`. You run `git commit`. Which files under `.git/refs` and does `.git/HEAD` change?
 
-(Or `git checkout master`.)
-*Tip:* If your default branch is `main`, substitute accordingly.
+<details>
+<summary>Answer</summary>
 
-II. Merge the detached commit (use the **tip** commit’s hash):
+Only `.git/refs/heads/main`, which gets the hash of the new commit. `.git/HEAD` still names `main`.
 
-```bash
-git merge b4d373c8990a2b5de30a37bf843b2f51f5c2b400
-```
+</details>
 
-This creates a merge commit tying your detached line into `master`. You’re effectively stitching that “loose thread” back into the main history. If Git reports conflicts:
+**2.** In the graph with the merge, which commits are `HEAD^2~1` and `HEAD~3`?
 
-```bash
-git status               # see which files need attention
-# resolve conflicts in your editor
-git add <file_with_conflicts>
-git merge --continue     # or: git commit
-```
+<details>
+<summary>Answer</summary>
 
-Now your detached changes are part of `master`, recorded with a merge commit.
+`HEAD^2` is "Add soup". Its parent is "Add yeast to bread", so that is `HEAD^2~1`. `HEAD~3` goes back along first parents: "Add resting time", "Add baking time", "Add yeast to bread". It is the same commit.
 
-```
-(master)                (HEAD detached)
-   |                          |
-   D <-- E                   C <-- F
-    \                      /
-     ------ Merge Commit --
+</details>
 
-Result: a single continuous history where F’s changes are integrated into master.
-```
+**3.** You checked out the tag `v1.0`, fixed a bug and committed. How do you keep the fix, and what happens if you simply switch to `main`?
 
-*Notes*
+<details>
+<summary>Answer</summary>
 
-* Merging a specific commit brings in that commit **and its unique history** up to that point.
-* If you only want a subset of commits from the detached line, use `git cherry-pick <hash>` instead.
+`git switch -c fix-1.0` creates a branch at the new commit. If you switch to `main` first, no branch leads to the fix. Git prints its hash, and `git branch fix-1.0 <hash>` or `git branch fix-1.0 HEAD@{1}` saves it. If you do nothing, it is deleted after some weeks.
+
+</details>

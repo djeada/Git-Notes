@@ -1,527 +1,359 @@
-## Git Tags
+## Tags
 
-Tags mark *exact* commits. They’re perfect for releases, rollbacks, changelogs, and CI/CD triggers. Unlike branches, tags don’t move—ever—so you can always point to the exact build you shipped.
+A user writes: "Version 1.1.0 says 126 minutes for 10 km with 600 m of climb. That cannot be right." You open the project and find that the script has changed since. Which of all the commits was version 1.1.0?
 
-Think of a branch as a **bookmark you keep moving**, and a tag as a **sticky note glued to a page**.
+A branch does not help, because a branch moves with every commit. What you want is a name that stays where you put it. That is a *tag*.
 
-```
-A -- B -- C -- D -- E  (main)
-          ^ 
-          |
-        v1.2.0  ← frozen pointer to commit C
-```
-
-### Mental model
-
-* A *branch* allows new features to be developed safely, while skipping branches risks breaking the main code; for example, a login feature can be built in a branch while production stays stable.
-* A *tag* marks a fixed commit for easy reference, but without tags it is harder to find exact release points; for instance, version 1.0 can be recalled instantly with a tag.
-* A lightweight tag gives a simple pointer to a commit, while omitting it removes a quick way to bookmark work; for example, the project’s first setup can be tagged this way.
-* An annotated tag adds a message, tagger, and date, but without it, release details are lost; for example, version 2.0 can store who created the release and when.
-
-### Creating Tags
-
-Tags are markers you can place on commits — often used for releases, milestones, or just to remember an important point in your project’s history. Git supports three main flavors: lightweight, annotated, and signed.
-
-#### 1. Lightweight Tag (quick and simple)
-
-A lightweight tag is basically a named pointer to a commit. It doesn’t store extra info (no tagger, no message).
-
-Tag the latest commit (HEAD):
-
-```bash
-git tag v2.0.0
+```console
+$ git log --oneline
+987a7e7 Add README
+09c1628 Take the climb first
+fbd403f Add time for the climb
+29cb36c Walking time from distance
+$ git tag
+v1.0.0
 ```
 
-Tag a specific commit (using its short hash):
+This is a small calculator for hikes. The first release has a tag, so `v1.0.0` is an exact answer to the question what was released. For 1.1.0 somebody forgot it.
 
-```bash
-git tag v2.0.0 b4d373a
+### Making a tag
+
+`git tag -a` makes a tag at the current commit, or at any commit you name. So we can still do it now. Version 1.1.0 was the one that added the climb:
+
+```console
+$ git tag -a v1.1.0 -m "Walking time includes the climb" HEAD~2
+$ git log --oneline
+987a7e7 Add README
+09c1628 Take the climb first
+fbd403f Add time for the climb
+29cb36c Walking time from distance
+$ git show v1.1.0
+tag v1.1.0
+Tagger: Ada <ada@example.com>
+Date:   Mon Mar 2 11:30:00 2026 +0000
+
+Walking time includes the climb
+
+commit fbd403fcc9f58512469ffe5d51729ffdcab5bc07
+Author: Ada <ada@example.com>
+Date:   Mon Mar 2 09:50:00 2026 +0000
+
+    Add time for the climb
+...
 ```
 
-Check what the tag points to:
+`git show` prints two things. First comes the tag, with who made it, when, and the message. Below comes the commit, which has its own author and its own date. The release may be made by another person, days after the commit.
 
-```bash
-git show --no-patch v2.0.0
+This works because `-a` makes an *annotated* tag, which is an object of its own in Git's store. Without `-a`, `-m` or `-s` you get a *lightweight* tag. It has no message and no date, and is only a name for the commit:
+
+```console
+$ git tag before-cleanup
+$ git cat-file -t before-cleanup
+commit
+$ git cat-file -t v1.1.0
+tag
+$ git cat-file -p v1.1.0
+object fbd403fcc9f58512469ffe5d51729ffdcab5bc07
+type commit
+tag v1.1.0
+tagger Ada <ada@example.com> 1772451000 +0000
+
+Walking time includes the climb
 ```
 
-Example output:
+![A lightweight tag points directly to a commit, an annotated tag points to a tag object that points to the commit](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/tags_two_kinds.svg)
 
-```
-commit b4d373a8990c2...
-Author: Jane Dev <jane@example.com>
-Date:   Mon Sep 1 12:34:56 2025 +0000
+Commands such as `git log`, `git diff` and `git switch` follow the annotated tag to its commit, so in daily work you will not notice the extra step. A script that compares hashes will. `git rev-parse v1.1.0` gives the hash of the tag object, and `git rev-parse v1.1.0^{commit}` the hash of the commit.
 
-    Merge feature: new billing flows
-```
+Use annotated tags for releases, and lightweight ones as private bookmarks. Git itself makes this distinction, as we will see twice below. If `git show v1.1.0` shows no `Tagger` line, somebody made a lightweight tag.
 
-Notice how there’s no tagger or message section — Git just jumps straight to the commit info. Lightweight tags are fine for personal bookmarks, but not recommended for formal releases.
+### Working from a tag
 
-#### 2. Annotated Tag (the usual choice for releases)
+Back to the user. We look at exactly what was released:
 
-An annotated tag creates a real tag object that stores metadata: who created it, when, and an optional message.
-
-At HEAD:
-
-```bash
-git tag -a v2.0.0 -m "v2.0.0: usage-based billing, new invoices"
+```console
+$ git switch --detach v1.1.0
+HEAD is now at fbd403f Add time for the climb
+$ cat hike.sh
+echo "$(($1 * 12 + $2 / 100)) min"
+$ bash hike.sh 10 600
+126 min
 ```
 
-At a specific commit:
+The usual rule for walkers is 12 minutes for each kilometre and one more minute for every 10 m of climb. That is 10 × 12 + 600 / 10 = 180 minutes. The script divides by 100, so it adds only 6 minutes and not 60.
 
-```bash
-git tag -a v2.0.0 -m "v2.0.0: ..." b4d373a
+A fix needs a commit, and a commit needs a branch. A tag will not do as one, since tags do not move when you commit. This is why `git switch` wanted `--detach` above, and why commits made in that state are easy to lose ([Understanding HEAD](https://github.com/djeada/Git-Notes/blob/main/notes/05_head.md) explains the state and the way back). We start a branch at the tag:
+
+```console
+$ git switch -q -c fix-climb v1.1.0
+$ sed -i 's/100/10/' hike.sh
+$ bash hike.sh 10 600
+180 min
+$ git commit -qam "Fix time for the climb"
+$ git tag -a v1.1.1 -m "Climb was counted ten times too low"
+$ git log --oneline --graph --all
+* 1c772f2 Fix time for the climb
+| * 987a7e7 Add README
+| * 09c1628 Take the climb first
+|/
+* fbd403f Add time for the climb
+* 29cb36c Walking time from distance
 ```
 
-Inspect it:
+The user gets 1.1.1, which is 1.1.0 plus this fix and nothing else. The unfinished work on `main` stays out. But `main` still has the bug, and the next release would bring it back. The fix must go there as well, by a merge or by `git cherry-pick`:
 
-```bash
-git show v2.0.0
+```console
+$ git switch -q main
+$ git cherry-pick fix-climb 2>&1 | grep CONFLICT
+CONFLICT (content): Merge conflict in hike.sh
+$ sed -i -e '/^[<=>]\{7\}/d' -e '/\$1 \* 12/d' -e 's/100/10/' hike.sh
+$ cat hike.sh
+echo "$(($2 * 12 + $1 / 10)) min"
+$ git add hike.sh
+$ git cherry-pick --continue
+[main 7ccd820] Fix time for the climb
+ Date: Mon Mar 2 13:00:00 2026 +0000
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+$ git branch -D fix-climb
+Deleted branch fix-climb (was 1c772f2).
 ```
 
-Sample output:
+The branch can go. The tag `v1.1.1` keeps its commit alive, because Git never deletes what a tag can reach.
 
-```
-tag v2.0.0
-Tagger: Jane Dev <jane@example.com>
-Date:   Mon Sep 1 12:45:00 2025 +0000
+### What the numbers say
 
-v2.0.0: usage-based billing, new invoices
+Git accepts nearly any name. Most projects use `v` and three numbers, and many follow [semantic versioning](https://semver.org), where the numbers are a promise to the users. From 1.1.0 to 1.1.1 only bugs were fixed. From 1.0.0 to 1.1.0 there was something new, and old uses still work. The commit "Take the climb first" changes the order of the arguments. After it, `hike.sh 10 600` means something else, so the next release has to be 2.0.0. A test version before that gets a suffix, as in `v2.0.0-rc.1`.
 
-commit b4d373a8990c2...
-Author: Jane Dev <jane@example.com>
-Date:   Mon Sep 1 12:34:56 2025 +0000
+If nobody builds on your project, such a promise has no receiver. A web site that is released twice a day may be better served by dates, as in `2026-03-02.1`.
 
-    Merge feature: new billing flows
-```
+### Finding tags
 
-Here you see two parts:
+`git tag -n` adds the first line of the messages, and `-l` takes a pattern:
 
-* The **tag object** at the top (who created the tag, when, and why).
-* The **commit** the tag points to, shown below.
-
-This extra metadata is super handy for tracking releases and automation.
-
-#### 3. Signed Tag (for authenticity and trust)
-
-If you have GPG or SSH signing set up, you can cryptographically sign tags. This proves the tag really came from you.
-
-```bash
-git tag -s v2.0.0 -m "Release v2.0.0"
-git tag -v v2.0.0   # verify the signature
+```console
+$ git tag -n -l "v1.*"
+v1.0.0          First release
+v1.1.0          Walking time includes the climb
+v1.1.1          Climb was counted ten times too low
 ```
 
-* `-s` creates a signed tag.
-* `-v` verifies the signature and tells you if it matches a known key.
+The names are sorted as text. This goes wrong as soon as a number has two digits. A few throwaway tags show it:
 
-Signed tags are especially useful in open-source or enterprise projects where you need strong guarantees about who made a release.
-
-👉 One last note: tags don’t get pushed automatically. To share them, run:
-
-```bash
-git push origin v2.0.0      # push a single tag
-git push origin --tags      # push all tags
+```console
+$ for v in 1.9.0 1.10.0 2.0.0-rc.1 2.0.0; do git tag x$v; done
+$ git tag -l "x*"
+x1.10.0
+x1.9.0
+x2.0.0
+x2.0.0-rc.1
+$ git tag -l "x*" --sort=v:refname
+x1.9.0
+x1.10.0
+x2.0.0
+x2.0.0-rc.1
 ```
 
-### Seeing and Finding Tags
+With `--sort=v:refname` Git compares the numbers, and 1.9.0 comes before 1.10.0. (A minus sign, `--sort=-v:refname`, puts the newest first.) But the test version 2.0.0-rc.1 stands after 2.0.0, although it was there before. A script that takes the last line as the newest version is right here only by luck. One more setting tells Git what `-rc` means:
 
-Tags pile up quickly in a project, so Git gives you ways to list, filter, and sort them.
-
-#### List all tags
-
-```bash
-git tag
+```console
+$ git config versionsort.suffix -rc
+$ git tag -l "x*" --sort=v:refname
+x1.9.0
+x1.10.0
+x2.0.0-rc.1
+x2.0.0
+$ git tag -l "x*" | xargs git tag -d
+Deleted tag 'x1.10.0' (was 7ccd820)
+Deleted tag 'x1.9.0' (was 7ccd820)
+Deleted tag 'x2.0.0' (was 7ccd820)
+Deleted tag 'x2.0.0-rc.1' (was 7ccd820)
 ```
 
-This just prints every tag name in your repo:
+You can also ask from the other direction. In which releases is a certain commit?
 
-```
+```console
+$ git tag --contains v1.1.0^{commit}
+before-cleanup
+v1.1.0
+v1.1.1
+$ git tag --merged main
+before-cleanup
 v1.0.0
 v1.1.0
-v2.0.0
-v2.1.0-rc.1
 ```
 
-#### Filter tags by pattern
+The first command answers "which versions have this bug?" It listed `v1.1.1` too, which contains the faulty commit and also its fix, so you still have to think. The second lists the tags that `main` can reach. `v1.1.1` is not among them, since it was made on the side.
 
-```bash
-git tag -l "v2.*"
+What changed between two releases? A tag works wherever a commit does:
+
+```console
+$ git log --oneline v1.0.0..v1.1.1
+1c772f2 Fix time for the climb
+fbd403f Add time for the climb
+$ git diff --stat v1.0.0 v1.1.1
+ hike.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 ```
 
-Only tags starting with `v2.` show up:
+### A name for every commit
 
-```
-v2.0.0
-v2.1.0-rc.1
-```
+Most commits have no tag, and yet a program should be able to say which version it is. `git describe` builds a name from the nearest tag:
 
-You can also match other patterns, like release candidates:
-
-```bash
-git tag -l "*-rc.*"
+```console
+$ git describe
+v1.1.0-3-g7ccd820
 ```
 
-#### Show messages next to tags
+It reads: start at `v1.1.0`, go 3 commits further, and you are at the commit whose hash begins with what follows the `g`. (The `g` stands for Git and is not part of the hash.) On the tagged commit itself, the name is simply the tag. Many build scripts put this string into the program, and then every bug report tells you the exact commit. `git describe --dirty` adds `-dirty` if there are uncommitted changes.
 
-Annotated tags can have messages, and `-n` lets you preview them:
+![A small history with the output of git describe under each commit](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/tags_describe.svg)
 
-```bash
-git tag -n
+Our lightweight tag `before-cleanup` was nearer, only one commit back. `git describe` ignored it. By default only annotated tags count, and if there are none it fails with "No names found" or "No annotated tags can describe". `--tags` includes the others:
+
+```console
+$ git describe --tags
+before-cleanup-1-g7ccd820
+$ git describe --tags --abbrev=0
+before-cleanup
 ```
 
-Output:
+Build servers often clone only the newest commit, without tags. Then `git describe` fails there, although it works on your machine.
 
-```
-v1.0.0   First stable release
-v2.0.0   Usage-based billing, new invoices
-```
+### Publishing a tag
 
-You can also limit or filter:
+You push the branch. Are the tags on the server?
 
-```bash
-git tag -n9 -l "v2.*"
+```console
+$ git push -q origin main
+$ git ls-remote --tags origin
 ```
 
-This shows the first 9 lines of each tag message, but only for tags starting with `v2.`. Great when you want quick release notes.
+No, nothing is listed. A push sends only what you name, and tags are not named by accident. This is the most common reason why a release build, which waits for a new tag, does not start.
 
-#### Sort tags semantically
-
-Normal sorting treats `v1.10.0` as *before* `v1.9.9` (because text sorting sees `1` vs `9`). Version-aware sort fixes that:
-
-```bash
-git tag --sort=-v:refname
+```console
+$ git push origin v1.1.0
+To /home/ada/server.git
+ * [new tag]         v1.1.0 -> v1.1.0
+$ git ls-remote --tags origin
+f4d4d227a22cc6eddbea754dd7f189c8cfdeafd9	refs/tags/v1.1.0
+fbd403fcc9f58512469ffe5d51729ffdcab5bc07	refs/tags/v1.1.0^{}
 ```
 
-Now the latest version appears first:
+The server now has the tag. The second line, with `^{}`, is the commit behind the tag object.
 
-```
-v2.1.0-rc.1
-v2.0.0
-v1.10.0
-v1.9.9
-```
+Two options send several tags. `git push --tags` sends all of them, including your private bookmarks. `git push --follow-tags` pushes the branch and with it those *annotated* tags that the branch can reach and the server lacks. That is almost always what you want:
 
-#### Find the nearest tag to the current commit
-
-```bash
-git describe --tags
+```console
+$ git push --follow-tags origin main
+To /home/ada/server.git
+ * [new tag]         v1.0.0 -> v1.0.0
+$ git push origin v1.1.1
+To /home/ada/server.git
+ * [new tag]         v1.1.1 -> v1.1.1
 ```
 
-Example output:
+`v1.0.0` went along. `before-cleanup` did not, because it is lightweight, and `v1.1.1` did not, because `main` cannot reach it. So we had to name it.
 
-```
-v2.0.0-5-gdeadbeef
-```
+In the other direction it is easier. `git fetch` and `git pull` bring all tags that point into the history they download. For tags elsewhere, such as `v1.1.1`, you need `git fetch --tags`.
 
-That means:
+### Moving a published tag
 
-* the latest tag reachable is `v2.0.0`
-* you’re 5 commits ahead of it
-* the current commit starts with `deadbeef`
+You release 1.1.1 and find a mistake one minute later. Can you not just move the tag? On your own machine, yes, with `-f`. The server objects:
 
-This is super useful in CI/CD pipelines for naming builds like `2.0.0+5`.
-
-
-### Using Tags in Real Workflows
-
-Tags are the backbone of releases, hotfixes, and rollbacks. Here are the most common ways you’ll use them in practice.
-
-#### Cutting a Release + Triggering CI
-
-The usual flow:
-
-1. Merge your release PR into `main`.
-2. Create a tag at that commit.
-3. Push the tag — CI/CD kicks off.
-
-Example:
-
-```
-A -- B -- C -- D -- E -- F  (main)
-                ^           ^
-               v1.1.0      v1.2.0   ← each tag starts a release build
+```console
+$ git -C ~/ben fetch -q --tags
+$ git tag -f -a v1.1.1 -m "Climb was counted ten times too low" main
+Updated tag 'v1.1.1' (was 8d5a677)
+$ git push origin v1.1.1 2>&1 | grep rejected
+ ! [rejected]        v1.1.1 -> v1.1.1 (already exists)
+hint: Updates were rejected because the tag already exists in the remote.
 ```
 
-Commands:
+You could force this as well, with `git push -f origin v1.1.1`. See what happens to Ben, who had already fetched:
 
-```bash
-git tag -a v1.2.0 -m "v1.2.0: new billing"
-git push origin v1.2.0
+```console
+$ git push -q -f origin v1.1.1
+$ git -C ~/ben fetch --tags 2>&1 | grep rejected
+ ! [rejected]        v1.1.1     -> v1.1.1  (would clobber existing tag)
+$ git -C ~/ben log --oneline -1 v1.1.1
+1c772f2 Fix time for the climb
+$ git log --oneline -1 v1.1.1
+7ccd820 Fix time for the climb
 ```
 
-What happens next: most CI platforms (GitHub Actions, GitLab CI, CircleCI, etc.) can listen for “tag push” events. A tag like `v1.2.0` often triggers a pipeline that builds artifacts, signs them, and publishes a release.
+Ben still has the old commit, and Git will not replace it unless he forces the fetch. A plain `git fetch` would not even tell him. From now on, "version 1.1.1" means two different things, and nobody can see from the name which one is meant. Finding out what was released was the whole point.
 
-#### Hotfix from a Release Tag
+So a published tag stays where it is, and the correction gets the next number, 1.1.2. Numbers cost nothing. Git does not enforce this. Many servers can, for example by a rule that protects all tags beginning with `v`.
 
-Say a bug slipped into production. You want to patch *exactly* what was shipped.
+Deleting has the same problem. `git tag -d` removes a tag from your repository and `git push origin --delete` from the server, but not from the clones of others.
 
-Instead of checking out the tag directly (which gives you a detached HEAD), make a branch starting from it:
-
-```bash
-git switch -c hotfix/invoice-rounding v1.2.0
+```console
+$ git tag -d v1.1.1
+Deleted tag 'v1.1.1' (was b8f0f8e)
+$ git push origin --delete v1.1.1
+To /home/ada/server.git
+ - [deleted]         v1.1.1
+$ git -C ~/ben tag -l "v1.1.*"
+v1.1.0
+v1.1.1
 ```
 
-Now you can fix, commit, and PR back into `main` or your release branch.
+There is no command for renaming. You make a new tag at the same commit and delete the old one. Write `git tag -a <new> <old>^{}` for this, with `^{}` at the end. Without it, the new tag points to the old tag object and not to the commit, and the old name lives on inside.
 
-Interpretation: you’re working from the exact code you shipped last time — no surprise commits from `main` sneaking in.
+### Signed tags
 
-#### Rolling Back to a Known-Good Version
+Anybody can write any name into `user.name`. The line `Tagger: Ada` therefore proves nothing. With a signature it does. Whoever has your public key can check that you made this tag and that nobody changed it.
 
-Sometimes the latest release misbehaves. Tags let you roll back safely.
+Git can sign with GPG and, since version 2.34, also with an ordinary SSH key. If you already have one for your server, three settings are enough. The last names a file that says whose key is whose.
 
-See what commit a tag points to:
-
-```bash
-git show --no-patch v1.2.0
+```console
+$ git config gpg.format ssh
+$ git config user.signingKey ~/.ssh/id_ed25519.pub
+$ git config gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers
+$ echo "ada@example.com $(cat ~/.ssh/id_ed25519.pub)" > ~/.ssh/allowed_signers
+$ git tag -s v2.0.0 -m "Climb comes first"
+$ git tag -v v2.0.0 2>&1 | grep -o "Good.*with"
+Good "git" signature for ada@example.com with
 ```
 
-Deploy tooling (Heroku, Kubernetes, GitHub Actions, etc.) often accepts a tag name directly:
+The signature covers the tag object. That contains the hash of the commit, the commit contains the hash of all files and of its parent, and so on. One signature therefore protects the whole content of the release and its history.
 
-```bash
-deploy --ref v1.2.0
-```
+What does it not prove? It does not say that the code is good, or that a program you download was built from it. It also says nothing if you got the public key from the same place as the tag. And `git tag -v` is the check. If nobody runs it, the signature protects nobody.
 
-That redeploys the *exact same bytes* as last time. No guessing.
+### Questions
 
-#### Generating a Changelog Between Releases
+**1.** You run `git tag v3.0.0`, commit twice, and push with `git push --follow-tags`. What does `git describe` print on your machine, and is the tag on the server?
 
-Need release notes or just want to see what changed? Compare two tags:
+<details>
+<summary>Answer</summary>
 
-```bash
-git log --oneline v1.1.0..v1.2.0
-```
+The tag is lightweight. `git describe` ignores it and starts from the nearest annotated tag. `--follow-tags` ignores it too, so the server does not have it. `git tag -a v3.0.0 -m "..."` would have avoided both.
 
-Shows commit subjects:
+</details>
 
-```
-abc123  Fix invoice rounding error
-def456  Add usage-based billing
-```
+**2.** `git describe` prints `v1.4.0-12-g3f9a1c2`. You want to look at that commit in another clone. What do you type?
 
-Or see file-level stats:
+<details>
+<summary>Answer</summary>
 
-```bash
-git diff --stat v1.1.0..v1.2.0
-```
+`git switch --detach v1.4.0-12-g3f9a1c2`. Git understands the whole string, and takes the hash at its end. `git switch --detach 3f9a1c2` is the same, without the `g`. The 12 alone would not be enough, since several branches can have a commit that is 12 steps after the tag.
 
-Output:
+</details>
 
-```
-billing.js    | 20 +++++++++++---------
-invoice.test  | 12 ++++++++--
-2 files changed, 22 insertions(+), 10 deletions(-)
-```
+**3.** Version 1.1.0 has a security hole. `main` is already far into version 2. Which commit do you start from, which number does the fix get, and where else does it have to go?
 
-Great for writing changelogs.
+<details>
+<summary>Answer</summary>
 
-#### Checking Out a Tag (and Avoiding Detached HEAD Confusion)
+From the last release of the 1.1 series, for example `git switch -c fix v1.1.1`. The release gets the next number, 1.1.2. And the fix has to go to `main`, or 2.0.0 brings the hole back.
 
-To browse code at a tag:
+</details>
 
-```bash
-git switch --detach v1.2.0
-# or: git checkout v1.2.0
-```
+**4.** Two people run `git rev-parse v1.0.0` and get the same hash. Can the files of the release still differ between them?
 
-Now you’re in a detached HEAD state — safe for read-only browsing, not great for new commits.
+<details>
+<summary>Answer</summary>
 
-ASCII reminder:
+No. For an annotated tag it is the hash of the tag object, which contains the hash of the commit, which covers every file. For a lightweight tag it is the hash of the commit directly. The name alone would not be enough, since a tag can be moved.
 
-```
-(main) ──●──●──●──●
-              ↑
-            v1.2.0  (HEAD is detached here)
-```
-
-If you do want to commit, make a branch first:
-
-```bash
-git switch -c fix-from-v1.2.0 v1.2.0
-```
-
-That way your work doesn’t get “lost in limbo.”
-
-### Moving, renaming, and deleting tags
-
-#### Move a tag to a different commit (local)
-
-```bash
-git tag -f v2.0.0 NEWCOMMIT
-```
-
-If it’s already on the remote, you must **replace** it there too:
-
-```bash
-git push origin -f v2.0.0   # force updates tag ref on remote
-```
-
-⚠️ Caution:
-
-* Force-moving public release tags can break consumers and automation. Prefer a **new tag** (e.g., `v2.0.1`) and deprecate the old.
-
-#### Rename a tag (no direct rename; recreate)
-
-```bash
-git tag new-name old-name
-git tag -d old-name
-git push origin new-name
-git push origin :refs/tags/old-name   # or: git push origin --delete old-name
-```
-
-#### Delete tags
-
-Local:
-
-```bash
-git tag -d v2.0.0
-```
-
-Remote:
-
-```bash
-git push origin --delete v2.0.0
-# or:
-git push origin :refs/tags/v2.0.0
-```
-
-Interpretation:
-
-* Deleting remote tags is sensitive. Communicate widely if it’s a release tag.
-
-### Power viewing
-
-See where tags sit in history:
-
-```bash
-git log --graph --decorate --oneline --all
-```
-
-You’ll see tags in-line:
-
-```
-* 3fa1c2d (tag: v1.2.0, origin/main, main) Merge ...
-* 0b7a3ff Add invoices API
-* 9e0a1a1 (tag: v1.1.0) Release v1.1.0
-```
-
-Find tags with notes:
-
-```bash
-git tag -n | grep "billing"
-```
-
-Show only tags on the current branch:
-
-```bash
-git tag --merged
-```
-
-### Practical Naming for Tags
-
-Pick a naming style that both humans and automation tools will love.
-
-* Using *semantic versions* like `vMAJOR.MINOR.PATCH` makes it clear what kind of change occurred, while skipping this practice leaves version meaning ambiguous; for example, `v2.0.1` signals a patch to version 2.0.
-* Adding *pre-release* labels such as `-rc.1` or `-beta.2` lets pipelines handle them differently, while without them it is harder to separate testing builds from production releases; for example, `v2.1.0-rc.1` can be built but not shipped live.
-* Choosing a *date-based* scheme like `release-2025-09-12` gives simple ordering for frequent releases, while omitting structure can make it unclear when versions were cut; for example, daily builds can be tagged by date.
-* Protecting the *public namespace* for tags ensures only automated systems create official ones, while leaving it open risks personal tags being mistaken for releases; for example, locking down all `v*` tags prevents accidental production deployments.
-
-Why bother with all this? Because automation thrives on predictable names — and so do humans reading the history months later.
-
-### Common “Why Isn’t This Working?” Pitfalls
-
-**“I created the tag but CI didn’t run.”**
-
-You probably forgot to push the tag. Remember:
-
-```bash
-git push origin v2.0.0
-```
-
-Also double-check your CI config — many pipelines only listen for certain patterns (`v*`, `release-*`, etc.).
-
-**“I pushed but my teammate still can’t see it.”**
-
-They need to fetch tags explicitly:
-
-```bash
-git fetch --tags
-```
-
-By default, `git fetch` doesn’t grab new tags unless they’re tied to commits being fetched.
-
-**“`git show` doesn’t display my tag message.”**
-
-That means you made a **lightweight tag**. Those don’t have messages. Use an annotated tag next time:
-
-```bash
-git tag -a v2.0.0 -m "Release v2.0.0"
-```
-
-**“I checked out a tag and my commits disappeared.”**
-
-That’s the classic **detached HEAD** trap. Tags don’t move, so commits made in this state get “orphaned.” The fix: create a branch at the tag before committing:
-
-```bash
-git switch -c fix-from-v2.0.0 v2.0.0
-```
-
-**“We moved a release tag and broke everything.”**
-
-Never rewrite or move public tags. Once something like `v2.0.0` is out in the world, it’s immutable. If you need to patch, bump the version (`v2.0.1`) instead.
-
-### Real-world mini recipes (copy/paste)
-
-Create an annotated release tag at HEAD and push:
-
-```bash
-git tag -a v2.3.0 -m "v2.3.0: SSO + revamped audit logs"
-git push origin v2.3.0
-```
-
-Push annotated tags (not lightweight ones) that point at the commits being pushed:
-
-```bash
-git push --follow-tags
-```
-
-Generate a changelog between releases:
-
-```bash
-git log v2.2.0..v2.3.0 --pretty=format:"- %s (%h)"
-```
-
-Diff code between releases:
-
-```bash
-git diff --stat v2.2.0..v2.3.0
-```
-
-Find latest version tag (nearest reachable):
-
-```bash
-git describe --tags --abbrev=0
-```
-
-Clean up a mistaken remote tag:
-
-```bash
-git tag -d v2.3.0
-git push origin --delete v2.3.0
-```
-
-Retag correctly (same name, new commit), and push forcefully:
-
-```bash
-git tag -a -f v2.3.0 -m "v2.3.0: hotfix included" NEWCOMMIT
-git push -f origin v2.3.0
-```
-
-(Again: **avoid** for public releases; prefer `v2.3.1`.)
-
-### Why teams use tags in practice?
-
-* A *tag* makes releases reproducible by serving as the single reference for what was shipped, while without tags it can be unclear which commit actually represents a release; for example, version 1.2.3 can always be rebuilt exactly as delivered.
-* Using tags enables *CI/CD* systems to trigger builds and deployments consistently, but without them automation may behave unpredictably; for instance, a pipeline can sign and publish artifacts every time a new tag is pushed.
-* Deploying by tag provides instant and precise *rollbacks*, while skipping tags forces guesswork about which commit is safe; for example, reverting to a “v1.1” tag restores the prior release immediately.
-* Generating changelogs and audits from tags gives easy diffs and logs between versions, while omitting tags makes history harder to track; for example, comparing “v1.0” and “v1.1” highlights all changes since the last release.
-* Signed tags enhance *security* by proving provenance, while unsigned references cannot guarantee authenticity; for example, a GPG-signed “v2.0” tag confirms it came from a trusted maintainer.
-
+</details>

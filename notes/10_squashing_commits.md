@@ -1,219 +1,284 @@
-## Squashing
+## Squashing Commits
 
-In Git, you might accumulate multiple small commits over the course of developing a new feature, fixing small bugs, or refactoring code. While these incremental commits are crucial during active development, they can clutter the project history in the long term. This clutter becomes especially evident when you merge your work into a primary branch like `main` or `master`.
+You have added the VAT to a small bill calculator. It works now, but the way there was not straight:
 
-**Squashing** is the process of compressing multiple commits into a single, consolidated commit. By doing so, you ensure that the branch’s history remains clean, succinct, and more understandable to collaborators who later need to review or track changes.
-
-### Visualising a commit squash
-
-Before squashing `feature` into a single commit:
-
-```
-main branch
-│
-A──B──C          ◄─ tip of main
-      \
-       D──E──F──G  ◄─ feature (4 commits)
-```
-
-The four commits **D → G** capture one logical feature but were made in stages.
-
-One-liner to squash everything on `feature` into a single commit:
-
-```bash
-# run from the feature branch
-git reset --soft $(git merge-base main HEAD) \
-  && git commit -m "feat: brief, imperative summary of the feature"
+```console
+$ git log --oneline main..vat
+3644003 fix, really
+ea00b37 typo
+93d4eae wip
+24eac1f Add VAT
+$ git switch -q vat
+$ bash bill.sh
+VAT 19
+total 119
+$ for c in $(git rev-list --reverse main..vat); do git show $c:bill.sh | bash | xargs; done
+VAT 190
+VAT 190 toatl 290
+VAT 190 total 290
+VAT 19 total 119
 ```
 
-* `git merge-base main HEAD` finds the common ancestor (**C**) of `main` and `feature`.
-* `reset --soft` moves `HEAD` back to **C** while keeping all changes staged.
-* `commit` creates the new squashed commit (**H**) on top of **C** with your message (do not use `--amend` here: that would rewrite **C**, which belongs to `main`).
-* If the branch is already on a remote: `git push --force-with-lease`.
+The last command runs the script as it was in each of the four commits. The first says that the tax on 100 is 190. Then there is a total with a spelling mistake, then one that is spelled correctly and wrong. Only the last is of use to anybody. A colleague who reviews the branch, or who searches the history next year, should not have to read the other three.
 
-After squashing:
+*Squashing* turns several commits into one. It sounds like a complicated operation on changes. In fact, there is almost nothing to do, because of how Git stores commits.
 
-```
-main branch
-│
-A──B──C
-      \
-       H            ◄─ feature (single squashed commit)
-```
+### Why it is easy
 
-* **H** now contains the combined changes from **D, E, F, G**.
-* Write the commit message as a concise changelog entry for the entire feature (and reference issue IDs, e.g. `(#123)`).
+A commit is not a list of changes. It is a complete snapshot of the project (a *tree*), together with a message and the hash of its parent. What Git shows as "the changes" is the difference between the two snapshots.
 
-### Potential Advantages of Squashing
+So the squashed commit needs the snapshot of the *last* commit and the parent of the *first*. That is all. The snapshot exists already. We make a second branch to play with, and do it by hand:
 
-- Squashing results in a **cleaner project history**, reducing the number of commits in `git log` and making it easier to understand the evolution of the project.
-- It simplifies **code review** by presenting a single, summarized set of changes instead of multiple incremental commits.
-- The process reduces **noise in the commit history**, combining minor fixes or corrections into a coherent and logical narrative of changes.
-
-### Potential Drawbacks of Squashing
-
-- Squashing can cause **loss of granularity**, removing detailed step-by-step commit messages that might contain important context or debugging information.
-- Since squashing involves **history rewriting**, it can disrupt shared or public branches if others have already pulled or based their work on the original commit structure.
-
-### Squashing vs. Merging
-
-Before diving into the mechanics of squashing, it is essential to distinguish it from a standard merge. Both operations can bring changes from one branch into another, but the outcomes differ significantly in terms of commit history.
-
-#### Merging
-
-- A standard merge **preserves the complete history** by incorporating all commits from the source branch into the target branch, maintaining detailed records of all changes.
-- It provides a **detailed timeline** in the commit log, showing how a feature evolved through experimental changes or incremental fixes.
-- Merging is **simple and transparent**, requiring minimal effort to execute, making it a default approach in many Git workflows.
-
-#### Squashing
-
-- Squashing creates a **condensed commit** by combining a series of commits into a single, unified commit.
-- It results in a **streamlined log** that removes clutter from fix-ups or partial changes, providing a clean summary of the branch's work.
-- Squashing is **ideal for cleanup**, especially in open-source or large-scale projects where a tidy and professional commit history is preferred.
-
-In short, **merging** preserves detailed commit-by-commit progress, while **squashing** condenses all those commits into a single “final” commit that captures the end result.
-
-### How to Squash the Last N Commits
-
-#### Using Interactive Rebase
-
-The **interactive rebase** workflow is the most common and flexible method for squashing commits. It allows you to selectively rewrite commit history, adjust commit messages, reorder commits, and squash any subset of commits.
-
-I. **Identify the Number of Commits**: Determine how many commits you want to squash. For example, if you have 4 commits in your current feature branch that you want to combine into 1 commit, note that number (N = 4).
-
-II. **Run Interactive Rebase**:
-
-```bash
-git rebase -i HEAD~N
+```console
+$ git switch -q -c by-hand
+$ git merge-base main HEAD
+3780bfce7252b193f8ccf3b40295147dbf1082dc
+$ git reset --soft $(git merge-base main HEAD)
+$ git status --short
+M  bill.sh
+$ git commit -m "Add VAT and total"
+[by-hand 52b1ec3] Add VAT and total
+ 1 file changed, 3 insertions(+)
+$ git log --oneline --graph --all
+* 52b1ec3 Add VAT and total
+| * 3644003 fix, really
+| * ea00b37 typo
+| * 93d4eae wip
+| * 24eac1f Add VAT
+|/
+* 3780bfc Add README
+* 11d2e88 Add net price
 ```
 
-Replace **N** with the number of commits you want to rewrite. If you wanted to squash the last 4 commits, you’d use `git rebase -i HEAD~4`.
+`git merge-base` finds the commit where the branch began. `git reset --soft` moves the branch back to it and touches nothing else, so your files and the staging area still have the final state. The next commit records it. Both branches end in the same snapshot, with the same hash:
 
-III. **Modify the Rebase To-Do List**:  
-
-Your default text editor will open, showing something like:
-
-```
-pick a1b2c3d4 First commit message
-pick e5f6g7h8 Second commit message
-pick i9j0k1l2 Third commit message
-pick m3n4o5p6 Fourth commit message
+```console
+$ git rev-parse vat^{tree} by-hand^{tree}
+21b6e619810b592ac0d3f44699a94eb2554943cf
+21b6e619810b592ac0d3f44699a94eb2554943cf
 ```
 
-- Change `pick` to `squash` (or `s` for short) for the commits you want to squash **into** the commit above it.
-- If you want to end up with just **one** commit, you typically mark the first commit as `pick` and the rest as `squash`.
-- Use `fixup` (or `f`) instead of `squash` to discard a commit’s message and keep only the first commit’s message—saves you from editing the combined message.
+![Four commits become one; the last commit of the old branch and the new commit have the same tree](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/squash_same_tree.svg)
 
-**Example (squash – combine messages):**
+This also tells you that a squash of a whole branch cannot break anything. If the tests passed before, they pass now, since not one byte is different.
 
-```
-pick a1b2c3d4 First commit message
-squash e5f6a7b8 Second commit message
-squash c9d0e1f2 Third commit message
-squash a3b4c5d6 Fourth commit message
-```
+There is one trap. Make a new commit after the reset, and do not use `git commit --amend`. After the reset you stand on the commit where the branch began, and that one belongs to `main`. `--amend` would replace it with a copy that contains your work too, and the copy would sit beside `main` instead of on top of it.
 
-**Example (fixup – keep only first message):**
+### Choosing with an interactive rebase
 
-```
-pick a1b2c3d4 Add user authentication
-fixup e5f6a7b8 Fix typo in auth module
-fixup c9d0e1f2 Add missing test
-fixup a3b4c5d6 Update error message
+Often you do not want to press everything into one commit. You want to keep two good ones and get rid of the three repairs in between. For this there is the interactive rebase. A [rebase](https://github.com/djeada/Git-Notes/blob/main/notes/04_working_with_branches.md) applies the commits of a branch again, one by one. With `-i` you decide what happens to each.
+
+`git rebase -i main` opens your editor with a list. (`git rebase -i HEAD~4` gives the same here. `HEAD~4` is the commit *before* the first one you want to change.)
+
+```text
+pick 24eac1f Add VAT
+pick 93d4eae wip
+pick ea00b37 typo
+pick 3644003 fix, really
 ```
 
-IV. **Save and Close the Editor**:
+(Newer versions of Git put a `#` before the message.) The oldest commit is at the top, the other way round than in `git log`, because Git works through the list from top to bottom. You edit the words in front:
 
-After you close the editor, Git will apply your rebase instructions. If you used `squash`, it will then open another editor window to let you customize the final combined commit message (with only `fixup`, no second editor opens).  
+- `pick` takes the commit as it is.
+- `fixup` (or `f`) adds the changes to the commit in the line above and throws the message away.
+- `squash` (or `s`) does the same, but afterwards opens the editor with all the messages, so that you can write a new one from them.
+- `reword` takes the commit and lets you change its message.
+- `drop`, or deleting the line, leaves the commit out. Its changes are gone from the branch.
 
-**Tip**: Use this opportunity to write a clear and descriptive commit message that summarizes all the changes you’ve squashed together.
+You can also move lines, and the commits change their order. The first line cannot be `fixup` or `squash`, since there is nothing above it. Git stops with "cannot 'fixup' without a previous commit". Go back one commit further in that case.
 
-V. **Complete the Rebase**:
+We want `pick` once and `fixup` three times. In place of the editor we let `sed` change the list. Git takes the editor for it from the variable `GIT_SEQUENCE_EDITOR`:
 
-Once you save the final combined commit message, Git finishes the rebase. You can run:
-
-```bash
-git log
+```console
+$ git switch -q vat
+$ GIT_SEQUENCE_EDITOR="sed -i 2,4s/pick/fixup/" git rebase -i main
+...
+Successfully rebased and updated refs/heads/vat.
+$ git log --oneline --graph --all
+* 28f8c3d Add VAT
+| * 52b1ec3 Add VAT and total
+|/
+* 3780bfc Add README
+* 11d2e88 Add net price
 ```
 
-to verify that you now have a single commit in place of the previous multiple commits.
+Again one commit and the same snapshot. Only the message differs, because `fixup` kept "Add VAT".
 
-#### Alternative: Reset + Merge Squash
+If you moved lines, or left some out, the calculation above does not hold any more. The commits in the middle are states that never existed before, and there can be conflicts. Then run the tests again. `git rebase -i --exec "make test" main` runs a command after every commit and stops at the first that fails. `git rebase --abort` brings you back to the start at any time.
 
-If you prefer not to use an interactive rebase, or you want a more manual approach:
+### Marking repairs while you work
 
-I. **Reset to a Previous Commit**:
+If you notice a mistake in an older commit of your branch, you can write down at once where the repair belongs. We begin a second branch with two proper commits:
 
-```bash
-git reset --hard HEAD~N
+```console
+$ git switch -q -c discount
+$ sed -i 's/net=100/net=$((100 - 100 * 5 \/ 10))/' bill.sh
+$ git commit -qam "Add 5% discount"
+$ echo "5% discount until May" >> README
+$ git commit -qam "Describe the discount"
+$ bash bill.sh
+VAT 9
+total 59
 ```
 
-This moves your branch pointer back by **N** commits, effectively discarding the last N commits from the branch tip (but they’re still in Git’s reflog for a while).
+The net price should be 95 and the VAT 18, but the script divides by 10 where it should divide by 100, and takes half off. The repair belongs to the first commit. `--fixup` makes a commit whose message says so:
 
-II. **Merge with the `--squash` Option**:
-
-```bash
-git merge --squash HEAD@{1}
+```console
+$ sed -i 's/5 \/ 10))/5 \/ 100))/' bill.sh
+$ git commit -qa --fixup HEAD~1
+$ git log --oneline vat..
+9da8da6 fixup! Add 5% discount
+747125b Describe the discount
+bea5ad1 Add 5% discount
+$ GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash vat
+...
+Successfully rebased and updated refs/heads/discount.
+$ git log --oneline vat..
+18da940 Describe the discount
+39ad17f Add 5% discount
+$ git show HEAD~1:bill.sh | head -1
+net=$((100 - 100 * 5 / 100))
 ```
 
-`HEAD@{1}` references the commit your branch pointed to before the reset. The `--squash` option collects all the changes introduced in those commits without creating individual commits for each.
+With `--autosquash` Git moved the `fixup!` line under its target and marked it. We only had to accept the list. (`GIT_SEQUENCE_EDITOR=true` does that. Git 2.44 and newer also accept `--autosquash` without `-i`.) `git config --global rebase.autoSquash true` makes it the default for interactive rebases. Reviewers like this way of working: they see each repair as a commit of its own, and the cleaning up comes at the end.
 
-III. **Commit the Squashed Changes**:
+### Squashing while merging
 
-```bash
-git commit -m "Your new squashed commit message"
+You can also leave the branch untidy and squash at the moment of the merge:
+
+```console
+$ git switch -q main
+$ git merge --squash discount
+Updating 3780bfc..18da940
+Fast-forward
+Squash commit -- not updating HEAD
+ README  | 1 +
+ bill.sh | 5 ++++-
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+$ git status --short
+M  README
+M  bill.sh
+$ git commit -qm "Add VAT and discount"
+$ git log --oneline --graph main discount
+* f42d5ef Add VAT and discount
+| * 18da940 Describe the discount
+| * 39ad17f Add 5% discount
+| * 28f8c3d Add VAT
+|/
+* 3780bfc Add README
+* 11d2e88 Add net price
 ```
 
-Now you have a single commit that represents all the changes from the last N commits.
+`git merge --squash` puts the combined changes of the branch into your files and stages them. Then it stops, and you make an ordinary commit. The button "Squash and merge" of GitHub and similar sites does this on the server. It is convenient, because nobody has to rewrite a branch or force a push.
 
-### Dealing with Remote Repositories
+The name is misleading, though, since this is not a merge. The new commit has *one* parent. Nothing in the history says that `discount` is contained in `main`, and Git does not know it either:
 
-If the commits you have squashed were already **pushed** to a remote repository, you will need to **force push** your rewritten history:
-
-```bash
-git push origin your-branch --force-with-lease
+```console
+$ git branch -d discount 2>&1 | grep -o "error.*merged"
+error: the branch 'discount' is not fully merged
 ```
 
-The `--force-with-lease` flag is safer than `--force` because it refuses to overwrite the remote branch if someone else has pushed changes you haven’t fetched yet. Force pushing effectively replaces the remote branch with your local branch’s new commit structure. This can cause major confusion for anyone who has already pulled those original commits. They may encounter merge conflicts or will need to rebase their work.
+You have to use `-D`, and you have to know yourself that the work is safe.
 
-**Therefore**, always coordinate with your team or ensure that no one else depends on the commit history you are about to rewrite. It might be safer to create a new branch that contains your squashed commit, then open a pull request from that branch, so you don’t disrupt existing references on the remote repository.
+### After a squash merge, the branch is finished
 
-### Best Practices and Warnings
+The missing link does more harm if somebody goes on working on the branch. The VAT changes from 19 % to 7 %, we do it on the old branch, and nobody has touched `main`:
 
-I. **Avoid Squashing on Shared or Public Branches**  
-
-Once a branch is in use by multiple collaborators, rewriting its history can lead to conflicts and confusion. Squash your commits on personal feature branches or on branches that are clearly marked as “under development.”
-
-II. **Provide Meaningful Squash Commit Messages**  
-
-Since your new commit message is now the single source of documentation for multiple changes, put extra effort into writing a clear, descriptive summary of what changed and why.
-
-III. **Use Squash Merges in Pull Requests**  
-
-Many code hosting platforms like GitHub, GitLab, and Bitbucket offer a “Squash and Merge” button. This automatically squashes all commits from a pull/merge request into one commit, preserving the clean main-branch history without manual rebase steps.
-
-IV. **Check Local Testing Before Force Pushing**  
-
-After squashing, ensure your project still builds and all tests pass locally. The squashing itself shouldn’t break code, but always confirm to avoid introducing subtle errors or regressions.
-
-V. **Use `--autosquash` for Faster Cleanup**
-
-If you name your commits with `fixup!` or `squash!` prefixes during development, Git can automatically reorder them during interactive rebase:
-
-```bash
-# During development, mark fixup commits
-git commit -m "fixup! Add user authentication"
-
-# Later, rebase with autosquash
-git rebase -i --autosquash HEAD~5
+```console
+$ git switch -q discount
+$ sed -i 's/net \* 19/net * 7/' bill.sh
+$ git commit -qam "Lower VAT"
+$ git switch -q main
+$ git merge discount
+Auto-merging bill.sh
+CONFLICT (content): Merge conflict in bill.sh
+Automatic merge failed; fix conflicts and then commit the result.
+$ git diff | head -13
+diff --cc bill.sh
+index 1fbe5d0,0d05e5e..0000000
+--- a/bill.sh
++++ b/bill.sh
+@@@ -1,4 -1,4 +1,8 @@@
+  net=$((100 - 100 * 5 / 100))
+++<<<<<<< HEAD
+ +vat=$((net * 19 / 100))
+++=======
++ vat=$((net * 7 / 100))
+++>>>>>>> discount
+  echo "VAT $vat"
+  echo "total $((net + vat))"
 ```
 
-Git will automatically place `fixup!` commits after their target and mark them as `fixup`. To enable this by default:
+A conflict with ourselves. A merge compares both sides with their last common commit. After a real merge that would have been the old tip of `discount`, and only the 7 would have been new. But after the squash the last common commit is still "Add README". From there, both sides seem to have added the VAT independently, once with 19 and once with 7.
 
-```bash
-git config --global rebase.autoSquash true
+![After a real merge the merge base is the tip of the branch, after a squash merge it is still the old fork point](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/squash_merge_base.svg)
+
+So delete a branch after a squash merge, and start the next one from `main`. If you have already gone on, as here, carry over only the new commits. `git rebase --onto main <old tip> <branch>` does this: it takes the commits after the old tip and applies them to `main`.
+
+```console
+$ git merge --abort
+$ git rebase --onto main discount~1 discount
+...
+Successfully rebased and updated refs/heads/discount.
+$ git log --oneline --graph main discount
+* 01de8e3 Lower VAT
+* f42d5ef Add VAT and discount
+* 3780bfc Add README
+* 11d2e88 Add net price
 ```
 
-VI. **Communicate with Your Team**  
+For the same reason, do not squash between two branches that both live on, such as `develop` and `main`. Every later merge would meet all the old changes again.
 
-If you do need to force push, post a heads-up in your team’s communication channel, or coordinate a short time window for rewriting history so that no one else is pushing or pulling on that branch.
+### If the commits were already pushed
+
+A squashed commit is a new commit. The server still has the old ones, and it rejects your push, because your branch does not contain them. For your own branch, `git push --force-with-lease` replaces them. [Synchronization](https://github.com/djeada/Git-Notes/blob/main/notes/09_synchronization.md) explains what this option checks and when it fails to protect you.
+
+If others have based work on the old commits, do not squash. They would have to repeat what we just did with `--onto`. If you still want a clean version, make a new branch from the squashed commit and leave the old one alone.
+
+### What to squash
+
+Squashing throws information away. Whether that is good depends on the information.
+
+"typo", "wip" and "fix, really" tell the next reader nothing, and the broken states in between do harm. If you look for a bug with `git bisect`, a commit that never worked can lead the search astray. Such commits should go.
+
+A branch in which you first rename a function in 40 files and then change three lines in it is another matter. As two commits, each can be checked in a minute. As one, the three lines drown. And if `git bisect` finds a commit with 900 changed lines, you still have to search the 900 lines, while 30 commits of 30 lines each would have led you to one of them in five more steps. The reasons for each step, written in the messages, are lost too, and so are the authors if several people worked on the branch. A commit has only one author field. The others can be named in the message, in lines that begin with `Co-authored-by:`.
+
+A good rule is that each commit left on `main` should be one step that works and can be explained in one sentence. For a small feature that is often one commit, and then a squash merge is the simplest way to get there. A large branch deserves the interactive rebase.
+
+### Questions
+
+**1.** After `git reset --soft HEAD~3` and `git commit`, how does the difference between the new commit and its parent relate to the three old commits?
+
+<details>
+<summary>Answer</summary>
+
+It is their sum. If one of them added a line and a later one removed it, the line does not appear at all. This is worth knowing if you once committed a password: a squash takes it out of the branch, but the old commits still exist, in your reflog and wherever you have pushed them.
+
+</details>
+
+**2.** The list of an interactive rebase says `pick A`, `fixup B`, `pick C`, `fixup D`. How many commits come out, and which messages do they have?
+
+<details>
+<summary>Answer</summary>
+
+Two. The first has the changes of A and B and the message of A, the second the changes of C and D and the message of C.
+
+</details>
+
+**3.** You squashed too much. The branch is not pushed yet. How do you get the single commits back?
+
+<details>
+<summary>Answer</summary>
+
+They have not been changed or deleted. Right after a rebase or a reset, `git reset --hard ORIG_HEAD` goes back. Later, look for the old tip in `git reflog show <branch>` and reset to that.
+
+</details>
+
+**4.** Somebody merged `topic` with a squash. How can you check that nothing of `topic` is missing on `main`, without reading the commits?
+
+<details>
+<summary>Answer</summary>
+
+If `main` had not moved otherwise, `git diff main topic` is empty, since both have the same snapshot. If `main` has other commits too, compare the two sets of changes: `git show <squash commit>` should show the same lines as `git diff main...topic`, which compares `topic` with the commit where it began.
+
+</details>

@@ -1,442 +1,388 @@
-## Staging, Committing, and Undoing Actions
+## Making Changes
 
-The three core actions you’ll perform most often in Git are **staging**, **committing**, and **undoing changes**.
+You correct the salt in a recipe, and while you are there you also reword the last line. Two changes, one file, and they have nothing to do with each other. Can they become two commits? And if you commit the wrong thing, how do you take it back?
 
-* Staging determines *what* changes go into the next snapshot, while skipping staging means everything modified risks being included; for example, adding only updated tests to the stage keeps unrelated edits out of the commit.
-* Committing records a permanent *snapshot* in the repository history, while avoiding commits leaves work untracked and easy to lose; for example, committing code after a bug fix preserves it as part of the project timeline.
-* Undoing provides ways to *adjust* mistakes in staging or committing, while without it errors remain baked into history; for example, un-staging a file or amending a commit message fixes small slip-ups quickly.
+Both questions have the same key. Git compares three versions of every file: the one in your working directory, the one in the staging area (or *index*), and the one in the last commit. `git add` copies from the first to the second, and `git commit` makes a snapshot of the second. Nearly every command in this note copies one of these versions over another. Once you know which, you know what the command does.
 
-### Staging Files
+### A commit takes the staged version
 
-To prepare changes for a commit, we "stage" them. Staging involves selecting which changes in your working directory you want to include in your next commit. The staging area, also known as the index, acts as an intermediary between your working directory and your repository (commit history).
+Here is an experiment that shows it. We edit a file, stage it, and edit it again before we commit:
 
-Staging allows you to organize your changes logically before recording them. By carefully selecting which changes to stage, you can create more meaningful and manageable commit histories, making it easier to track and understand project evolution.
-
-```
-+--------------+    +--------------+     +-------------------+
-|              |    |              |     |                   |
-| Working      |    | Staging      |     | Repository        |
-| Directory    |    | Area (Index) |     | (Commit History)  |
-|              |    |              |     |                   |
-|  (Changes)   | -> | (Changes to  | ->  | (Commits)         |
-|              |    | be committed)|     |                   |
-+--------------+    +--------------+     +-------------------+
+```console
+$ cat bread.txt
+flour, water, salt
+$ echo "flour, water, salt, yeast" > bread.txt
+$ git add bread.txt
+$ echo "flour, water, salt, yeast, seeds" > bread.txt
+$ git status --short
+MM bread.txt
 ```
 
-Here's how to stage files:
+`MM` is not a typing error. The first column compares the staging area with the last commit, the second compares the working directory with the staging area. The file was changed twice, and both comparisons find a difference. What will be committed?
 
-I. **Stage a Specific File:**
-
-To stage a specific file, use the `git add` command followed by the file name. This tells Git to include the changes made to this file in the next commit.
-
-```bash
-git add filename
+```console
+$ git commit -qm "Add yeast to bread"
+$ git show HEAD:bread.txt
+flour, water, salt, yeast
+$ git status --short
+ M bread.txt
 ```
 
-Example: If you modified a file named `index.html`, you would stage it with:
+The version without seeds. `git commit` did not look at the file on the disk at all. The seeds are still there as a change that is not staged, ` M`.
 
-```bash
-git add index.html
+![The three versions of bread.txt after each step: edit, git add, edit again, git commit](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/making_three_versions.svg)
+
+So `git add` does not mean "track this file from now on". It means "take the content as it is at this moment". After every further edit you have to add again.
+
+The letters you will meet in `git status --short`:
+
+| Code | Meaning |
+| --- | --- |
+| `M ` | changed, and staged |
+| ` M` | changed, not staged |
+| `A ` | new file, staged |
+| `D ` / ` D` | deleted, staged / not staged |
+| `R ` | renamed, staged |
+| `??` | not tracked |
+| `UU` | conflict, both sides changed it |
+
+### Choosing what to stage
+
+`git add bread.txt` stages one file. With a directory, everything below it is staged, and `.` is the directory you are in. That is the point to watch: `git add .` inside `src/` leaves changes in `docs/` out. Two options work on the whole repository, wherever you are. `git add -A` takes everything, and `git add -u` only what Git already tracks, so changes and deletions but no new files.
+
+Often you want less than a file. Back to the soup, with its two unrelated edits:
+
+```console
+$ git commit -qam "Add seeds to bread"
+$ sed -i 's/5 g salt/8 g salt/; s/Serve with bread/Serve hot, with bread/' soup.txt
+$ git diff
+diff --git a/soup.txt b/soup.txt
+index b656b36..bc476e5 100644
+--- a/soup.txt
++++ b/soup.txt
+@@ -2,7 +2,7 @@ Leek soup
+
+ 3 leeks
+ 4 potatoes
+-5 g salt
++8 g salt
+
+ Cut the leeks.
+ Peel the potatoes.
+@@ -10,4 +10,4 @@ Cover with water.
+ Boil for 20 min.
+ Blend it.
+
+-Serve with bread.
++Serve hot, with bread.
 ```
 
-Staging individual files is useful when you want to commit changes selectively, ensuring that unrelated modifications are kept separate for clarity.
+(`-a` in the first line stages all changes to tracked files before the commit. It is convenient when the changes belong together. New files are not included.)
 
-II. **Stage All Changed Files:**
+Git sees two separate places, called *hunks*, each beginning with `@@`. `git add -p` shows them one by one and asks. `y` stages a hunk, `n` leaves it, `s` tries to split it, `e` lets you edit it, `q` stops. Normally you type the answers. Here `printf` types them, yes to the first and no to the second:
 
-If you want to stage all the changes you made across multiple files, you can use the `git add .` command. The period `.` is a pathspec meaning the current directory, so Git stages changes (including new and deleted files) from the current directory and all its subdirectories.
-
-```bash
-git add .
+```console
+$ printf 'y\nn\n' | git add -p soup.txt > /dev/null
+$ git status --short
+MM soup.txt
+$ git commit -m "Use more salt in soup"
+[main fcaeac3] Use more salt in soup
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+$ git commit -am "Say that soup is served hot"
+[main 81eaacd] Say that soup is served hot
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 ```
 
-Example: If you modified several files and you want to stage all of them at once, simply run:
+Two commits from one file. It has a side effect that many people value more: with `-p` you read every change once more before it is recorded, and forgotten test lines do not get through. One caution is due. The first of these commits is a state that never existed on your disk, so you have not tested it. With code, `git stash --keep-index` puts the rest aside for a moment ([Stashing Files](https://github.com/djeada/Git-Notes/blob/main/notes/07_stashing_files.md)).
 
-```bash
-git add .
+Deleting and renaming are changes too. `git rm old.txt` deletes the file and stages the deletion. If the file has changes that are not committed, it refuses. `git mv` does the same for a rename. If you rename with the shell, Git first sees a missing file and a new one, and recognizes the rename when both are staged:
+
+```console
+$ mv bread.txt loaf.txt
+$ git status --short
+ D bread.txt
+?? loaf.txt
+$ git add -A
+$ git status --short
+R  bread.txt -> loaf.txt
+$ git commit -qm "Rename bread to loaf"
 ```
 
-Staging all changes at once is efficient when you're confident that all modifications are related and should be committed together.
+### A message for the reader
 
-### Unstaging Files
+The diff shows what changed. It cannot show why. So a good message gives the reason to somebody who does not know it, and very often that is you in a year.
 
-If you've staged changes but haven't committed them, you can unstage them. This can be useful if you change your mind about what should be included in the next commit.
+```console
+$ echo "Rest for 12 h in the fridge." >> loaf.txt
+$ git commit -qa -m "Rest the dough overnight" -m "With 2 h at room temperature the loaf stayed flat.
+> The cold rest makes the timing less critical."
+$ git log -1
+commit 365698d5b54a8aeaf8eee1378f8ead8b6ca83d6d
+Author: Ada <ada@example.com>
+Date:   Mon Mar 2 12:20:00 2026 +0000
 
-Unstaging allows you to refine your staged changes, ensuring that only the appropriate modifications are recorded. It provides flexibility to adjust your commits before finalizing them.
+    Rest the dough overnight
 
-I. **Unstage a Specific File (but Keep Changes):**
-
-To unstage a specific file but keep the changes in the working directory, use the `git reset` command followed by the file name. This removes the file from the staging area.
-
-```bash
-git reset filename
+    With 2 h at room temperature the loaf stayed flat.
+    The cold rest makes the timing less critical.
 ```
 
-Example: If you previously staged `index.html` but now want to unstage it, run:
+The first line is a title. `git log --oneline` shows only this line, and long ones get cut off in many tools, so a common rule is to stay near 50 characters. Then comes an empty line, then the explanation. Without `-m`, Git opens your editor, which is the better way for anything longer than a title.
 
-```bash
-git reset index.html
+The usual form is a command: "Add yeast", not "Added yeast". Git writes its own messages like this ("Merge branch ...", "Revert ..."). It is a convention, nothing more, but a history in one style reads easily. Some projects also want a fixed prefix, as in `feat(auth): add login with GitHub` or `fix: ...`. The best known of these is [Conventional Commits](https://www.conventionalcommits.org/). It pays off when a program builds the release notes from the titles, and otherwise adds little.
+
+How large should a commit be? Large enough to be complete, small enough that its title needs no "and".
+
+### Undoing: first ask how far it went
+
+The way back depends on how far the mistake has travelled.
+
+| The mistake is | Way back | Is anything lost? |
+| --- | --- | --- |
+| only in the working directory | `git restore <file>` | yes, the edits |
+| staged | `git restore --staged <file>` | no |
+| in the last commit, not pushed | `git commit --amend` or `git reset` | only with `--hard` |
+| in an older commit, not pushed | `git rebase -i` | no, old commits stay in the reflog |
+| in a commit that others have | `git revert <commit>` | no |
+
+The rest of this note goes through the table from top to bottom.
+
+### Changes that are not committed
+
+```console
+$ echo "add nuts?" >> loaf.txt
+$ git add loaf.txt
+$ echo "add raisins?" >> loaf.txt
+$ git status --short
+MM loaf.txt
 ```
 
-This is helpful when you realize that a particular file shouldn't be part of the current commit and needs further modifications.
+We have nuts staged and raisins not. `git restore` copies the staged version over the file:
 
-II. **Revert Everything to the State of the Last Commit:**
-
-If you want to discard all changes and revert everything in the working directory and staging area to match the last commit, use the `git reset --hard` command. This will remove all uncommitted changes to tracked files (untracked files are left in place), so use it with caution.
-
-```bash
-git reset --hard
+```console
+$ git restore loaf.txt
+$ tail -n 2 loaf.txt
+Rest for 12 h in the fridge.
+add nuts?
 ```
 
-Example: To discard all changes and revert to the last commit, run:
+The raisins are gone, the nuts are still there. Many expect the last commit back, but `git restore` takes the *staged* version unless you name another source. And gone means gone. The raisins were never staged, so Git never had them and cannot bring them back. `git restore` does not ask first, so look at `git diff` before you use it.
 
-```bash
-git reset --hard
+With `--staged` the last commit is copied over the staged version. The file on the disk stays as it is:
+
+```console
+$ git restore --staged loaf.txt
+$ git status --short
+ M loaf.txt
+$ git restore loaf.txt
+$ git status --short
 ```
 
-This command is useful when you need to completely abandon your current work and return to a known good state.
+With `--source` you can take a file from any commit, for example the soup before we changed the salt. Only the working directory changes, so you can look at the result before you stage it.
 
-### Committing Files
+```console
+$ git restore --source=HEAD~4 soup.txt
+$ git diff
+diff --git a/soup.txt b/soup.txt
+index bc476e5..b656b36 100644
+--- a/soup.txt
++++ b/soup.txt
+@@ -2,7 +2,7 @@ Leek soup
 
-Commits in Git are akin to saving the state of your project at a particular point in time. A commit captures the current state of your project and associates it with a message that describes the changes made since the last commit. Each commit is uniquely identified by a SHA-1 hash, and you can use the `git checkout` command to revert to a previous state of your project.
+ 3 leeks
+ 4 potatoes
+-8 g salt
++5 g salt
 
-Commits form the backbone of your project's history, allowing you to track progress, understand changes, and collaborate effectively with others.
+ Cut the leeks.
+ Peel the potatoes.
+@@ -10,4 +10,4 @@ Cover with water.
+ Boil for 20 min.
+ Blend it.
 
-```
-+----------+
-|  commit  |
-|   hash   | A unique identifier (SHA-1 hash) for the commit.
-+----------+
-|  author  | The person who authored the commit.
-|  date    | The date and time the commit was made.
-+----------+
-| message  | A brief description of the changes made in the commit.
-+----------+
-| snapshot | A full snapshot (tree) of the tracked files, not a diff.
-+----------+
-```
-
-Here's how to commit files:
-
-I. **Commit All Staged Files with a Message:**
-
-To commit the changes you have staged, use the `git commit` command with the `-m` option followed by a descriptive message. This message should succinctly describe what changes have been made.
-
-```bash
-git commit -m "Your descriptive commit message"
+-Serve hot, with bread.
++Serve with bread.
+$ git restore soup.txt
 ```
 
-Example: If you added a new feature, you might write:
+New files that were never added are not touched by any of this. `git clean -n` lists what `git clean -f` would delete.
 
-```bash
-git commit -m "Added new feature to enhance user interface"
+`git restore` exists since Git 2.23. Older texts, and many people's fingers, use `git checkout -- <file>` for the working directory and `git reset <file>` for the staging area. They do the same as `git restore <file>` and `git restore --staged <file>`.
+
+### Repairing the last commit
+
+A file was forgotten, or the message has an error:
+
+```console
+$ echo "4 apples, 200 g flour" > cake.txt
+$ echo "loaf, soup, cake" > index.txt
+$ git add cake.txt
+$ git commit -m "Add caek"
+[main f7d0cd7] Add caek
+ 1 file changed, 1 insertion(+)
+ create mode 100644 cake.txt
+$ git add index.txt
+$ git commit --amend -m "Add cake"
+[main d49bd50] Add cake
+ Date: Mon Mar 2 14:30:00 2026 +0000
+ 2 files changed, 2 insertions(+)
+ create mode 100644 cake.txt
+ create mode 100644 index.txt
+$ git log --oneline -2
+d49bd50 Add cake
+365698d Rest the dough overnight
 ```
 
-A clear commit message is essential for maintaining a readable and understandable project history, especially when collaborating with others.
+There is one commit with both files. The hash is a different one, because Git cannot change a commit. It made a new one with the same parent and moved the branch to it. The old one still exists, without a name. As long as nobody else has it, that makes no difference. `--amend --no-edit` keeps the message.
 
-**Commit message best practices:**
+### Taking commits back with reset
 
-- Write in the **imperative mood**: "Add feature" not "Added feature"
-- Keep the first line under 50 characters
-- Separate subject from body with a blank line
-- Use the body to explain *what* and *why*, not *how*
+Sometimes the commit as a whole was too early. `git reset` moves the branch to another commit. The three modes differ in how many of the other two places follow it. We take back the cake with each of them, and return after each experiment. (`ORIG_HEAD` is where the branch was before the last reset.)
 
-Many teams follow [Conventional Commits](https://www.conventionalcommits.org/) format:
-
-```
-type(scope): brief summary
-
-Detailed explanation of what changed and why.
-
-feat(auth): add OAuth2 login support
-
-Added Google and GitHub OAuth2 providers to the
-login page. Closes #142.
-```
-
-Common types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`.
-
-II. **Push Your Commits to a Remote Repository (like GitHub):**
-
-After committing your changes locally, you often need to push them to a remote repository to share them with others or back them up. Use the `git push` command to accomplish this.
-
-```bash
-git push
+```console
+$ git reset --soft HEAD~1
+$ git status --short
+A  cake.txt
+A  index.txt
+$ git reset -q --hard ORIG_HEAD
+$ git reset HEAD~1
+$ git status --short
+?? cake.txt
+?? index.txt
+$ git reset -q --hard ORIG_HEAD
+$ git reset --hard HEAD~1
+HEAD is now at 365698d Rest the dough overnight
+$ git status --short
+$ ls
+loaf.txt
+soup.txt
+$ git reset -q --hard ORIG_HEAD
 ```
 
-Example: To push changes to the main branch of your remote repository:
+With `--soft` only the branch moves, and the content of the commit is staged, ready for a better commit. Without an option, which is `--mixed`, the staging area follows too. The new files are untracked again, as before you added them. With `--hard` the files follow as well, and the cake has disappeared from the disk.
 
-```bash
-git push origin main
+![Which of branch, staging area and working directory go back to the parent commit with --soft, --mixed and --hard](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/making_reset_modes.svg)
+
+`HEAD~3` instead of `HEAD~1` takes back three commits at once. This is a handy way to combine them: `git reset --soft HEAD~3`, then one `git commit`. [Squashing Commits](https://github.com/djeada/Git-Notes/blob/main/notes/10_squashing_commits.md) has more on it.
+
+`--hard` is less terrible than it is said to be, but in one respect it is worse. The *commits* you leave behind can be found in the [reflog](https://github.com/djeada/Git-Notes/blob/main/notes/05_head.md#getting-the-commit-back), as we just did with `ORIG_HEAD`. Edits that were not committed are deleted without a question, in all tracked files at once. Untracked files stay, unless the target commit has a file of the same name. Run `git status` first, and if you are unsure, commit or stash.
+
+### An older commit
+
+To change a commit further back, all commits after it have to be made anew. `git rebase -i HEAD~3` opens a list of the last three commits, the oldest on top:
+
+```text
+pick cf232f0 Rename bread to loaf
+pick 365698d Rest the dough overnight
+pick d49bd50 Add cake
 ```
 
-Pushing commits ensures that your work is stored remotely, enabling collaboration and safeguarding against data loss.
+Write `reword` instead of `pick` in front of a commit, save and close, and Git asks for a new message. `edit` stops there so that you can change files, `drop` leaves the commit out. If the result is not what you wanted, `git reset --hard ORIG_HEAD` right afterwards undoes it. In the following lines `sed` and `echo` play the part of the editor:
 
-III. **Go Back to a Previous State Captured in a Specific Commit:**
-
-If you need to revert your project to a previous state, use the `git checkout` command followed by the commit ID. This command allows you to explore the project as it was at that specific commit.
-
-```bash
-git checkout commit_id
+```console
+$ GIT_SEQUENCE_EDITOR="sed -i '1s/pick/reword/'" GIT_EDITOR="echo 'Rename bread.txt to loaf.txt' >" git rebase -q -i HEAD~3
+[detached HEAD a3f8dd3] Rename bread.txt to loaf.txt
+ Date: Mon Mar 2 12:10:00 2026 +0000
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+ rename bread.txt => loaf.txt (100%)
+$ git log --oneline -4
+e1bafbb Add cake
+950efa3 Rest the dough overnight
+a3f8dd3 Rename bread.txt to loaf.txt
+81eaacd Say that soup is served hot
 ```
 
-Example: If the commit ID is `a1b2c3d4`, you would use:
+We changed one message, and three commits have new hashes. This is why the next section matters.
 
-```bash
-git checkout a1b2c3d4
+### When others already have the commit
+
+Everything so far replaced commits by others. If a colleague has the old ones, your two histories contradict each other. `git push` refuses, because the server's branch is not part of yours any more. You can force it, but then your colleague has the problem.
+
+For a shared branch there is `git revert`. It leaves the old commit in place and adds a new one that does the opposite:
+
+```console
+$ git revert --no-edit HEAD~1
+[main 29748d6] Revert "Rest the dough overnight"
+ Date: Mon Mar 2 17:00:00 2026 +0000
+ 1 file changed, 1 deletion(-)
+$ cat loaf.txt
+flour, water, salt, yeast, seeds
+$ git log --oneline -4
+29748d6 Revert "Rest the dough overnight"
+e1bafbb Add cake
+950efa3 Rest the dough overnight
+a3f8dd3 Rename bread.txt to loaf.txt
 ```
 
-This is useful for reviewing past versions or recovering specific states of your project.
+The line about resting is gone, and the history says that it was there and was taken back. Note that `HEAD~1` was not the newest commit. `git revert` removes the effect of exactly one commit and keeps the cake that came after it. If later commits changed the same lines, you get a conflict to resolve.
 
-### Undoing Commits
+![After git reset the branch points to an older commit and C has no name. After git revert the commit stays and a new one undoes it](https://github.com/djeada/Git-Notes/raw/refs/heads/main/notes/resources/plots/making_reset_revert.svg)
 
-Mistakes happen, and Git provides several ways to undo commits:
+The rule "never rewrite what was pushed" is a little too strict. On a branch that only you use, amending and rebasing after a push is normal. You then publish with `git push --force-with-lease`. It stops with `stale info` if the server's branch has moved since you last heard of it, while `--force` overwrites whatever is there. [Dangerous Commands](https://github.com/djeada/Git-Notes/blob/main/notes/16_dangerous_commands.md) explains the limits of this protection.
 
-Being able to undo commits is vital for maintaining a clean and accurate project history. Whether you need to correct errors or remove unintended changes, Git's undo capabilities offer the necessary tools to manage your commits effectively.
+### A file that should never have been committed
 
-I. **Undo the Last Commit but Keep All Files Staged:**
+A password was committed, and you delete the file in the next commit. Is it safe now?
 
-If you want to undo your last commit but keep the changes staged, use the `git reset --soft HEAD~` command. This is useful if you realize you need to modify your commit message or make additional changes before committing again.
-
-```bash
-git reset --soft HEAD~
+```console
+$ echo "password=leek" > secret.txt
+$ git add secret.txt && git commit -qm "Add settings"
+$ git rm -q secret.txt && git commit -qm "Remove password"
+$ ls
+cake.txt
+index.txt
+loaf.txt
+soup.txt
+$ git show HEAD~1:secret.txt
+password=leek
 ```
 
-This approach allows you to adjust your last commit without losing any work, providing a chance to refine your changes.
+No. Deleting a file changes the new snapshot only, and everybody with a clone can read the old one. To find out whether any commit on any branch ever had a file of this name:
 
-II. **Undo the Last Commit and Unstage the Changes:**
-
-To undo the last commit and unstage the changes (but keep them in the working directory), use the `git reset HEAD~` command. This will make the changes appear as if they were never staged or committed.
-
-```bash
-git reset HEAD~
+```console
+$ git log --all --oneline -- secret.txt
+ce8d8df Remove password
+a395f3e Add settings
 ```
 
-This is helpful when you need to reorganize your commits or exclude certain changes from the previous commit.
+If the commits were not pushed, `git reset` or `git rebase -i` is enough. If they were, first *change the password*. You do not know who has already read it, and no Git command can find out. After that, whether you still clean the history is a question of effort. It means that every commit from that point on is written again, in all branches, and that everybody has to clone anew.
 
-III. **Erase All Changes Made in the Last Commit:**
+The tool for it is `git filter-repo`, which is installed separately. `git filter-repo --invert-paths --path secret.txt` removes the file from all commits. The older `git filter-branch` comes with Git, but its own manual advises against it. It is slow, and it keeps the old history under `refs/original/`. So the command above still lists the commits after the "cleaning", until you delete that reference. Even then the content stays on the disk until the reflog entries have expired and `git gc` has run. [Dangerous Commands](https://github.com/djeada/Git-Notes/blob/main/notes/16_dangerous_commands.md) goes through the whole procedure.
 
-If you want to completely undo the last commit and discard all changes made, use the `git reset --hard HEAD~` command. This is a more destructive action, so use it with caution.
+### Questions
 
-```bash
-git reset --hard HEAD~
-```
+**1.** `soup.txt` is committed. You change it, stage it, change it again, and then run `git restore --staged soup.txt`. What does `git status --short` show, and is any text lost?
 
-Use this command only when you are certain that you want to remove the last commit and its changes permanently.
+<details>
+<summary>Answer</summary>
 
-### Editing Commit Messages
+` M soup.txt`. The staged version is replaced by the committed one, and the file on the disk keeps both edits. The intermediate version, with only the first edit, no longer has a name. That matters only if your second edit removed something from the first.
 
-Sometimes, after committing changes, you realize that your commit message could be clearer or more descriptive. Fortunately, Git allows you to amend your commit messages. Here’s how to do it:
+</details>
 
-Clear and accurate commit messages enhance the readability of your project's history. Editing commit messages ensures that each commit accurately reflects the changes made, which is especially important for collaborative projects.
+**2.** After `git add .` you notice that a file of 200 MB is staged. Which command takes it out, and which similar one would you regret?
 
-#### Edit the Message of the Most Recent Commit
+<details>
+<summary>Answer</summary>
 
-To change the commit message of the most recent commit, use the `git commit --amend` command followed by the new message. If the commit was already pushed, you need to force push the amended commit to the remote repository.
+`git restore --staged big.bin` (or `git rm --cached big.bin`) if there is already a commit. The file stays on the disk. `git rm -f big.bin` would delete it, and so would `git reset --hard`, because a staged new file counts as tracked.
 
-```bash
-git commit --amend -m "New, improved message"
-git push --force
-```
+</details>
 
-⚠️ **Safer alternative:** Use `--force-with-lease` instead of `--force`. It refuses to push if the remote has commits you haven’t fetched, protecting teammates’ work:
+**3.** You run `git reset --hard HEAD~1` and see at once that you needed that commit, and also an edit that you had not committed. What can you get back?
 
-```bash
-git push --force-with-lease
-```
+<details>
+<summary>Answer</summary>
 
-Example: If you want to update the most recent commit message to "Fix bug in user authentication," you would run:
+The commit, with `git reset --hard ORIG_HEAD` or `HEAD@{1}`. The edit is lost, unless you had staged it. In that case its content is still in the object store without a name, and `git fsck --lost-found` may find it.
 
-```bash
-git commit --amend -m "Fix bug in user authentication"
-git push --force
-```
+</details>
 
-Amending commit messages is straightforward but requires caution, especially when working with shared repositories.
+**4.** A commit from last week broke something. It is on `main`, and ten commits by others follow it. Why not `git reset`?
 
-#### Modify an Older Commit Message
+<details>
+<summary>Answer</summary>
 
-If you need to change the message of an older commit, follow these steps:
+`git reset` would take the ten later commits off the branch as well, and the push would need force. `git revert <commit>` undoes only the one and is an ordinary push.
 
-I. **Start an Interactive Rebase for the Last `n` Commits:**
-
-Begin by initiating an interactive rebase. Replace `n` with the number of commits you want to go back from the current head.
-
-```bash
-git rebase -i HEAD~n
-```
-
-Example: To modify the last 3 commits, you would run:
-
-```bash
-git rebase -i HEAD~3
-```
-
-Interactive rebasing allows you to selectively edit, reorder, or squash commits, providing granular control over your commit history.
-
-II. **Change "pick" to "reword" for Commits You'd Like to Modify:**
-
-In the interactive rebase interface, change `pick` to `reword` for the commits whose messages you want to edit.
-
-III. **Save and Close:**
-
-Save the changes and close the editor. Git will then prompt you to provide new commit messages for each commit marked with `reword`.
-
-IV. **Push the Changes:**
-
-After editing the commit messages, you need to force push the changes to the remote repository.
-
-```bash
-git push --force
-```
-
-This process ensures that your commit history remains clean and that older commits have accurate and meaningful messages.
-
-### Removing Commits in Git
-
-Sometimes you realize you committed something by mistake ,  maybe the wrong file, maybe an incomplete feature. Git gives you a couple of ways to remove commits from your history.
-
-#### Removing the last `N` commits
-
-The command you’ll use is `git reset`.
-
-Here’s the general form:
-
-```bash
-git reset HEAD~N
-```
-
-* `HEAD` means “the commit you’re currently on.”
-* `~N` means “go back N commits.” For example, `HEAD~2` means “go back two commits.”
-
-So if you want to remove the last two commits, you’d run:
-
-```bash
-git reset HEAD~2
-```
-
-At this point, Git has moved the branch pointer back in time. The commits are no longer part of your branch history. But the actual *changes* from those commits are still sitting in your working directory ,  as if you had just made them but hadn’t committed yet.
-
-#### What this looks like
-
-Let’s say your history was:
-
-```
-commit a1b2c3d (HEAD -> main)
-commit e4f5g6h
-commit i7j8k9l
-```
-
-After running:
-
-```bash
-git reset HEAD~2
-```
-
-The history now looks like:
-
-```
-commit i7j8k9l (HEAD -> main)
-```
-
-And the changes from `e4f5g6h` and `a1b2c3d` are now unstaged in your working directory, ready to be re-committed (or edited, or discarded).
-
-#### Pushing to a remote
-
-If your branch is connected to a remote (like GitHub), you’ll need to force-push to overwrite the history there:
-
-```bash
-git push origin +HEAD
-```
-
-The `+` sign tells Git you really want to replace the remote branch with your local branch, even though the histories don’t match anymore.
-
-⚠️ Be careful with this ,  if anyone else has already pulled those commits, this will cause conflicts for them.
-
-### Cleaning Up Your Commit History
-
-Every now and then, you might commit something you regret ,  a password, an API key, or maybe a massive file that doesn’t belong in Git. The tricky part is that even if you delete the file in a later commit, it’s still hanging around in the *history*. Anyone who digs into past commits (or clones the repo) can still find it.
-
-That’s where `git filter-branch` comes in. This command lets you rewrite the history of your repo and strip out files completely. Think of it as a “surgical cleanup.” But use it carefully: since it rewrites history, it can mess with collaborators’ repos if they’ve already pulled from yours.
-
-#### Step 1. Remove the file from history
-
-Here’s the general command:
-
-```bash
-git filter-branch --index-filter 'git rm -r --cached --ignore-unmatch file_to_remove' HEAD
-```
-
-Replace `file_to_remove` with the actual filename.
-
-For example, if you accidentally committed a file called `secret.txt`:
-
-```bash
-git filter-branch --index-filter 'git rm -r --cached --ignore-unmatch secret.txt' HEAD
-```
-
-When you run this, Git will go through all commits in your current branch (`HEAD`) and strip out that file.
-
-#### Step 2. What you’ll see
-
-The output looks something like this:
-
-```
-Rewrite 1a2b3c4d5e6f7g8h9i0 (1/100) (0 seconds passed, remaining 0 predicted)    
-Rewrite 2b3c4d5e6f7g8h9i0j1 (2/100) (1 seconds passed, remaining 49 predicted)    
-...  
-Ref 'refs/heads/main' was rewritten
-```
-
-Git is basically replaying your commit history without the unwanted file.
-
-#### Step 3. Verify the cleanup
-
-Once it finishes, check the history to make sure the file is gone:
-
-```bash
-git log --stat
-```
-
-You should no longer see `secret.txt` listed in any commit.
-
-If you want to be extra sure, check every ref, not just the current branch:
-
-```bash
-git log --all --oneline -- secret.txt
-```
-
-At first this still lists the old commits, because `filter-branch` keeps a backup of the original history under `refs/original/`. The file is only really gone once you delete that backup, expire the reflog, and garbage-collect:
-
-```bash
-git update-ref -d refs/original/refs/heads/main
-git reflog expire --expire=now --all
-git gc --prune=now
-```
-
-After that, `git log --all --oneline -- secret.txt` prints nothing.
-
-#### Step 4. Push the rewritten history
-
-If this repo is on a remote (like GitHub), you’ll need to force-push, since you’ve rewritten history:
-
-```bash
-git push origin main --force
-```
-
-⚠️ Warning: this will cause problems for anyone else using the repo ,  they’ll have to re-clone or reset their local copy.
-
-That’s the full cleanup process. It’s a bit heavy-handed, but it’s the standard way to remove a file from Git’s history.
-
-⚠️ **Modern alternative:** `git filter-branch` is considered legacy. For removing secrets or large files, prefer **`git filter-repo`** which is faster and safer:
-
-```bash
-pip install git-filter-repo
-
-# Remove a file from all history
-git filter-repo --invert-paths --path secret.txt
-
-# Remove all files larger than 10MB
-git filter-repo --strip-blobs-bigger-than 10M
-```
-
-See [github.com/newren/git-filter-repo](https://github.com/newren/git-filter-repo) for details.
+</details>
